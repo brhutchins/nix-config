@@ -21,6 +21,17 @@
         enable = true;
         searxngUrl = "https://macmini.tail09722.ts.net/searxng";
         degoogUrl = "https://macmini.tail09722.ts.net/degoog";
+        # Kernel-enforced sandbox for the agent process (personal hosts only).
+        # PLN stays unsandboxed; see tools/pi/default.nix.
+        sandbox = {
+          enable = true;
+          # Read-only GitHub API via a fine-grained PAT stored as GH_TOKEN in
+          # the `nono` keychain: gh can read PRs/issues, no push.
+          githubRead = true;
+          # oMLX serves on :8000. Loopback egress is denied by Seatbelt unless
+          # granted; see openPorts in tools/pi/default.nix.
+          openPorts = [ 8000 ];
+        };
       };
     };
   };

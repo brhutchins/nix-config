@@ -540,11 +540,11 @@
     },
     "nixpkgs-unstable": {
       "locked": {
-        "lastModified": 1791019154,
-        "narHash": "sha256-Hq/GeEOQPr5+5X/9HHNjYsf4D4TfnlcPdcGnZhz3E7E=",
+        "lastModified": 1792841708,
+        "narHash": "sha256-TTTt8fQJhqgt6oPu02AT9um3mKGFX6h0yxEENrbhFvw=",
         "owner": "NixOS",
         "repo": "nixpkgs",
-        "rev": "4c59ceaccafe13aa7a3f11a8e3ab4132d804af4d",
+        "rev": "69376fd3c695524dda39b6fc1cddf9520794dc7e",
         "type": "github"
       },
       "original": {
@@ -633,6 +633,23 @@
         "owner": "nix-community",
         "ref": "nixos-26.05",
         "repo": "nixvim",
+        "type": "github"
+      }
+    },
+    "nono-packs": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1789125494,
+        "narHash": "sha256-U2JnU25n8yqkrj4I8HUP9sHIRM/bLDMLF/YFjJT7ZgI=",
+        "owner": "nolabs-ai",
+        "repo": "nono-packs",
+        "rev": "b8b0d6ab46559f3a3a4591e0ce720b397d41f8c8",
+        "type": "github"
+      },
+      "original": {
+        "owner": "nolabs-ai",
+        "ref": "pi-v0.2.2",
+        "repo": "nono-packs",
         "type": "github"
       }
     },
@@ -737,6 +754,7 @@
         "nixpkgs": "nixpkgs_3",
         "nixpkgs-unstable": "nixpkgs-unstable",
         "nixvim": "nixvim",
+        "nono-packs": "nono-packs",
         "pi-nix": "pi-nix",
         "pi-nixify": "pi-nixify",
         "pi-research-mode": "pi-research-mode",

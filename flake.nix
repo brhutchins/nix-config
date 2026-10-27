@@ -64,6 +64,14 @@
       url = "github:brhutchins/pi-nixify";
       flake = false;
     };
+    # Source only: the nono Pi package (sandbox-diagnostics extension + skill).
+    # Pinned to the pi-v0.2.2 tag that matches nono's registry pack; the pack's
+    # profile is reimplemented in home-manager/modules/tools/pi instead of being
+    # pulled into a mutable $NONO_CONFIG at activation time.
+    nono-packs = {
+      url = "github:nolabs-ai/nono-packs/pi-v0.2.2";
+      flake = false;
+    };
     plannotator-tui = {
       url = "github:plannotator/plannotator-tui/v0.9.4";
       flake = false;

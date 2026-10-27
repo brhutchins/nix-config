@@ -101,6 +101,209 @@ let
       infoBg = "goldBg";
     };
   };
+
+  piPkg = inputs.pi-nix.packages.${pkgs.stdenv.hostPlatform.system}.pi;
+  nonoPkg = pkgs.unstable.nono;
+
+  # Generated to ~/.config/nono/profiles/pi.json. Extends nono's built-in
+  # `default` (which already denies keychains, ~/.ssh, cloud creds, ...) with
+  # what Pi needs on this machine. ad-hoc grants live in the user-owned
+  # pi-local.json overlay, created by activation; see the wrapper below.
+  nonoProfile = {
+    extends = "default";
+    meta = {
+      name = "pi";
+      version = "1.0.0";
+      description = "Pi coding agent sandbox managed by nix-config";
+    };
+    groups.include = [
+      "node_runtime"
+      "rust_runtime"
+      "python_runtime"
+      "nix_runtime"
+      "git_config"
+      "unlink_protection"
+      {
+        name = "user_caches_macos";
+        when = "macos";
+      }
+      {
+        name = "user_caches_linux";
+        when = "linux";
+      }
+      {
+        name = "linux_sysfs_read";
+        when = "linux";
+      }
+    ];
+    security = {
+      signal_mode = "isolated";
+      capability_elevation = false;
+    };
+    filesystem = {
+      allow = [
+        "$HOME/.pi"
+        # Plannotator's data dir (config, drafts, plan history/archive). Its Pi
+        # extension's review server writes here on every session, so without
+        # the grant plan review fails mid-session.
+        "$HOME/.plannotator"
+        "$NONO_CONFIG/profile-drafts"
+      ] ++ cfg.sandbox.allowPaths;
+      read = [
+        "$HOME/.config/nix"
+        # ketch (the search MCP server) keeps its backend config here; the
+        # sandboxed server reads it on startup. Harmless when absent.
+        "$HOME/Library/Application Support/ketch"
+        "$HOME/.config/ketch"
+        "$NONO_CONFIG/profiles"
+      ] ++ cfg.sandbox.readPaths;
+      # Pi state lives under ~/.pi; don't prompt to save grants for its own
+      # files (npm packages, sessions, ...).
+      suppress_save_prompt = [ "$HOME/.pi" ];
+    };
+    # The `nix_runtime` group only grants read access to the store and profiles.
+    # Anything that talks to the system Nix daemon (`nix build`, `nix shell`,
+    # `nix run`, flake fetches, ...) also needs connect(2) on its AF_UNIX
+    # socket. `unix_socket` grants exactly that (connect-only, implies read),
+    # rather than read+write on the socket or its whole directory. The macOS
+    # path is the canonical target of /nix/var/nix/daemon-socket/socket.
+    # (`nono profile show` omits unix_socket grants; `nono run --dry-run` lists
+    # them, and `nono why --path ... --op read` sees the implied read grant.)
+    platform_overrides = {
+      macos.filesystem.unix_socket = [ "/private/var/run/nix-daemon.socket" ];
+      linux.filesystem.unix_socket = [ "/nix/var/nix/daemon-socket/socket" ];
+    };
+    workdir.access = "readwrite";
+    # Secrets loaded from the login keychain (service `nono`, account = the key
+    # on the left) and handed to the sandboxed process as plain environment
+    # variables. Only entries listed here exist in the sandbox env; Pi's
+    # `~/.pi/agent/auth.json` entry for the same provider prefers `printenv` and
+    # falls back to `security` outside the sandbox. This route exists because a
+    # phantom credential cannot cover oMLX: `custom_credentials.upstream` must
+    # be HTTPS, and oMLX serves plain HTTP on loopback. The value is readable by
+    # the agent, so restrict this to keys that guard loopback-only services.
+    env_credentials = {
+      OMLX_API_KEY = "OMLX_API_KEY";
+    };
+    # Plannotator's review server binds a localhost port, and nono blocks
+    # `listen()` unless the port is granted. Pin the session to a small granted
+    # range instead of the default random ephemeral port (which could only be
+    # granted by opening the whole range); Plannotator walks the range when a
+    # port is busy, so concurrent sandboxed sessions still work. Outside the
+    # sandbox the variable is unset, so those sessions keep random ports.
+    #
+    # `GH_CONFIG_DIR` (when githubRead is on) keeps gh away from the real
+    # ~/.config/gh, which may hold a token or a broader host config.
+    environment.set_vars = {
+      PLANNOTATOR_PORT = "19432-19441";
+    } // lib.optionalAttrs cfg.sandbox.githubRead {
+      GH_CONFIG_DIR = "$HOME/.pi/agent/gh";
+    };
+    open_urls = {
+      allow_origins = [
+        "https://auth.openai.com"
+        "https://claude.ai"
+        "https://github.com"
+      ];
+      allow_localhost = true;
+    };
+    allow_launch_services = true;
+    # Phantom-credential routes: the sandboxed process only ever sees a
+    # per-session token. nono's L7 proxy validates it and injects the real key
+    # (read from the `nono` keychain service) for requests to the route's
+    # upstream. Pi honours HTTPS_PROXY + NODE_EXTRA_CA_CERTS, so no base-URL
+    # rewriting is needed.
+    network = {
+      block = false;
+      listen_port_range = [ [ 19432 19441 ] ];
+      # Local inference servers (oMLX, llama.cpp, vLLM) are reached with a
+      # plain outbound connect to a loopback port. `listen_port_range` above
+      # only grants bind, so without this Seatbelt fails the connect with
+      # EPERM and Pi reports "Connection error". `open_port` grants
+      # connect+bind on macOS (== `nono run --open-port`); `connect_port` is
+      # Linux-only because Seatbelt cannot filter outbound by TCP port alone.
+      open_port = cfg.sandbox.openPorts;
+      credentials = [
+        "opencode_go"
+        "neuralwatt"
+        "deepseek"
+      ] ++ lib.optional cfg.sandbox.githubRead "github_api";
+      custom_credentials = {
+        opencode_go = {
+          upstream = "https://opencode.ai/zen/go/v1";
+          credential_key = "OPENCODE_API_KEY";
+          env_var = "OPENCODE_API_KEY";
+          inject_header = "Authorization";
+          credential_format = "Bearer {}";
+        };
+        neuralwatt = {
+          upstream = "https://api.neuralwatt.com/v1";
+          credential_key = "NEURALWATT_API_KEY";
+          env_var = "NEURALWATT_API_KEY";
+          inject_header = "Authorization";
+          credential_format = "Bearer {}";
+        };
+        deepseek = {
+          upstream = "https://api.deepseek.com";
+          credential_key = "DEEPSEEK_API_KEY";
+          env_var = "DEEPSEEK_API_KEY";
+          inject_header = "Authorization";
+          credential_format = "Bearer {}";
+        };
+      } // lib.optionalAttrs cfg.sandbox.githubRead {
+        # Read-only GitHub API access for `gh` (PRs, issues, checks). The real
+        # token stays in the `nono` keychain; gh only sees the per-session
+        # phantom in GH_TOKEN. Scope safety comes from the PAT itself: use a
+        # fine-grained read-only token. git push, `gh pr checkout` and gh
+        # extensions are still unavailable (git credentials and the gh data
+        # directory remain denied).
+        github_api = {
+          upstream = "https://api.github.com";
+          credential_key = "GH_TOKEN";
+          env_var = "GH_TOKEN";
+          inject_header = "Authorization";
+          credential_format = "Bearer {}";
+        };
+      };
+    };
+    rollback = {
+      exclude_patterns = [
+        "node_modules"
+        ".next"
+        "__pycache__"
+        "target"
+        ".pi"
+        ".direnv"
+      ];
+      exclude_globs = [ "*.tmp.[0-9]*.[0-9]*" ];
+    };
+  };
+
+  # Replaces the `pi` binary on PATH on sandboxed hosts. The real pi-nix binary
+  # stays a store path referenced here (not installed directly) so there is one
+  # unambiguous `pi` command.
+  piSandboxWrapper = pkgs.writeShellScriptBin "pi" ''
+    real_pi=${lib.escapeShellArg "${piPkg}/bin/pi"}
+
+    # Already inside nono, or explicitly opted out: run Pi directly. The
+    # NONO_CAP_FILE check also prevents nested wrapping when `pi` is invoked
+    # from a sandboxed session.
+    if [ -n "''${NONO_CAP_FILE:-}" ] || [ "''${PI_NO_SANDBOX:-0}" = 1 ]; then
+      exec "$real_pi" "$@"
+    fi
+
+    profile=pi
+    # pi-local is user-owned (seeded on activation, never overwritten) and
+    # extends the Nix-managed `pi` profile with ad-hoc grants accepted from
+    # nono's save prompt or added by hand.
+    if [ -f "''${HOME}/.config/nono/profiles/pi-local.json" ]; then
+      profile=pi-local
+    fi
+
+    exec ${nonoPkg}/bin/nono run --allow-cwd ${lib.optionalString cfg.sandbox.rollback "--rollback"} \
+      --profile "$profile" -- "$real_pi" "$@"
+  '';
+
 in
 {
   options.local.tools.pi = {
@@ -131,13 +334,109 @@ in
         KETCH_BACKEND. `auto` prefers the configured self-hosted instances.
       '';
     };
+
+    sandbox = {
+      enable = lib.mkEnableOption ''
+        running Pi under nono (Seatbelt on macOS, Landlock on Linux). Installs
+        nono, replaces the `pi` binary with a sandboxing wrapper, and manages
+        the nono profile, phantom-credential routes and the nono Pi extension.
+      '';
+
+      readPaths = lib.mkOption {
+        type = lib.types.listOf lib.types.str;
+        default = [ ];
+        example = [ "$HOME/other-repo" ];
+        description = ''
+          Extra directories (or `$HOME/...` paths) granted read-only access to
+          the sandboxed Pi process everywhere. Per-session, one-off grants are
+          better done with `nono run --profile pi-local --read <dir> -- pi`.
+        '';
+      };
+
+      allowPaths = lib.mkOption {
+        type = lib.types.listOf lib.types.str;
+        default = [ ];
+        example = [ "$HOME/scratch" ];
+        description = ''
+          Extra directories granted read-write access (recursive) to the
+          sandboxed Pi process everywhere.
+        '';
+      };
+
+      openPorts = lib.mkOption {
+        type = lib.types.listOf lib.types.port;
+        default = [ ];
+        example = [ 8000 ];
+        description = ''
+          Localhost TCP ports the sandboxed Pi may connect to and bind, for
+          inference servers running on this machine (oMLX `:8000`, llama.cpp
+          `:8080`, vLLM `:8000`). `listen_port_range` only grants bind, so
+          without an entry here Pi's client connections to the port fail with
+          EPERM and surface as "Connection error". Prefer a couple of exact
+          ports over port 0 (all localhost outbound): macOS enforces a
+          16,384-port budget across all granted ranges.
+        '';
+      };
+
+      rollback = lib.mkOption {
+        type = lib.types.bool;
+        default = true;
+        description = ''
+          Pass `--rollback` to nono: snapshot the working directory before the
+          session and offer to restore changed/deleted files on exit. Set to
+          false to skip the snapshot and the review prompt.
+        '';
+      };
+
+      githubRead = lib.mkOption {
+        type = lib.types.bool;
+        default = false;
+        description = ''
+          Route `https://api.github.com` through a read-only GitHub token so
+          `gh` can read pull requests, issues and checks inside the sandbox.
+          Store a fine-grained read-only PAT as `GH_TOKEN` in the `nono`
+          keychain (`security add-generic-password -U -s nono -a GH_TOKEN -w`);
+          the real token never enters the sandbox, and `gh` is pointed at a
+          sandbox-private `GH_CONFIG_DIR`. Does not grant git push,
+          `gh pr checkout`, or gh extensions (git credentials and the gh data
+          directory stay denied).
+        '';
+      };
+    };
   };
 
   config = lib.mkIf cfg.enable {
     # Pi itself. It is a per-user agent (talks to ~/.pi, the user's repos and
     # auth), so it lives in the home profile with the rest of the config rather
     # than as a system package. All hosts track the upstream pi-nix flake.
-    home.packages = [ inputs.pi-nix.packages.${pkgs.stdenv.hostPlatform.system}.pi ];
+    #
+    # With the sandbox enabled, only the wrapper is exposed: it execs the pi-nix
+    # store path directly when already inside nono or when PI_NO_SANDBOX=1.
+    home.packages = lib.optionals cfg.sandbox.enable [
+      nonoPkg
+      piSandboxWrapper
+    ] ++ lib.optionals (!cfg.sandbox.enable) [ piPkg ];
+
+    # nono profile for the sandboxed Pi. Declarative (read-only store symlink):
+    # edit this module, not the generated file. Per-machine extras go through
+    # `sandbox.readPaths`/`allowPaths`; runtime grants go in the writable
+    # `pi-local` overlay created by the activation below.
+    home.file.".config/nono/profiles/pi.json" = lib.mkIf cfg.sandbox.enable {
+      text = builtins.toJSON nonoProfile + "\n";
+    };
+
+    home.activation.nonoPiProfile =
+      lib.mkIf cfg.sandbox.enable
+        (lib.hm.dag.entryAfter [ "writeBoundary" ] ''
+          drafts="${config.home.homeDirectory}/.config/nono/profile-drafts"
+          profiles="${config.home.homeDirectory}/.config/nono/profiles"
+          mkdir -p "$drafts" "$profiles"
+          # Never overwrite: pi-local holds grants the user accepted at runtime
+          # (nono's save prompt) or added by hand.
+          if [ ! -f "$profiles/pi-local.json" ]; then
+            printf '%s\n' '{ "extends": "pi", "meta": { "name": "pi-local" } }' > "$profiles/pi-local.json"
+          fi
+        '');
 
     # ketch CLI env; the MCP entry below gets the same values.
     home.sessionVariables = ketchEnv;
@@ -182,6 +481,36 @@ in
     # flake.lock); Pi loads the directory because it contains index.ts.
     home.file.".pi/agent/extensions/nixify" = {
       source = "${inputs.pi-nixify}/extensions/nixify";
+      force = true;
+    };
+
+    # nono's sandbox-diagnostics extension and skill, from the registry pack
+    # source pinned in flake.nix (github:nolabs-ai/nono-packs, pi-v0.2.2). The
+    # extension is inert outside nono (it checks NONO_CAP_FILE) and, inside,
+    # adds a "nono sandbox" status, denial guidance in the system prompt and
+    # /nono-status. The skill gives the model the same playbook on demand.
+    # The pack's own profile is reimplemented above instead of being pulled into
+    # a mutable $NONO_CONFIG, so only these two artifacts are linked.
+    home.file.".pi/agent/extensions/nono-sandbox.ts" = lib.mkIf cfg.sandbox.enable {
+      source = "${inputs.nono-packs}/pi/extensions/nono-sandbox.ts";
+      force = true;
+    };
+    home.file.".pi/agent/skills/nono-sandbox" = lib.mkIf cfg.sandbox.enable {
+      source = "${inputs.nono-packs}/pi/skills/nono-sandbox";
+      force = true;
+    };
+
+    # Keeps auth.json on the phantom-token form: a `/login` inside the sandbox
+    # stores a plaintext key, which outranks nono's injected env var. The
+    # extension derives the provider -> env var/account mapping from the enabled
+    # custom_credentials routes in pi.json + pi-local.json, so no provider list
+    # lives in this file. See extensions/nono-auth.ts and the `pi-auth` skill.
+    home.file.".pi/agent/extensions/nono-auth.ts" = lib.mkIf cfg.sandbox.enable {
+      source = ./extensions/nono-auth.ts;
+      force = true;
+    };
+    home.file.".pi/agent/skills/pi-auth" = lib.mkIf cfg.sandbox.enable {
+      source = ./skills/pi-auth;
       force = true;
     };
 
