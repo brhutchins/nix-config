@@ -1,0 +1,41 @@
+{ username, ... }: {
+  home-manager.useGlobalPkgs = true;
+  home-manager.useUserPackages = true;
+  home-manager.backupFileExtension = "bak";
+
+  home-manager.users.${username} = { pkgs, osConfig, ... }: {
+    # Let Home Manager install and manage itself.
+    programs.home-manager.enable = true;
+
+    # Home Manager needs a bit of information about you and the
+    # paths it should manage.
+    home.username = username;
+    # Same source as media.nix: the NixOS user's declared home.
+    home.homeDirectory = osConfig.users.users.${username}.home;
+
+    # Headless server variant of machines/nixos.nix: only the core module set,
+    # no GUI packages and no sway window manager.
+    imports = [ ../modules/core ];
+    local = {
+      core.gui.enable = false;
+    };
+
+    # Packages to install
+    home.packages = with pkgs; [
+    ];
+
+    home.sessionPath = [
+      "$HOME/.emacs.d/bin"
+    ];
+
+    # This value determines the Home Manager release that your
+    # configuration is compatible with. This helps avoid breakage
+    # when a new Home Manager release introduces backwards
+    # incompatible changes.
+    #
+    # You can update Home Manager without changing this value. See
+    # the Home Manager release notes for a list of state version
+    # changes in each release.
+    home.stateVersion = "23.05";
+  };
+}

@@ -1,0 +1,88 @@
+# MQTT concern: Mosquitto broker, Zigbee2MQTT and the Matter server.
+#
+# Every client authenticates as its own user, with a password and a topic ACL.
+# Anonymous access is off. There is deliberately no listener-level `acl`: a
+# pattern ACL there applies to every client, authenticated or not, and would
+# override the per-user ACLs below.
+#
+# Broker hashes (`mosquitto/<user>_hashed_password`) and client passwords
+# (`mosquitto/<user>_password`) are sops secrets; see sops.nix. Adding a user
+# is described in README ("Server secrets (sops-nix)").
+{ config, ... }:
+let
+  brokerHash = user: config.sops.secrets."mosquitto/${user}_hashed_password".path;
+in
+{
+  services.mosquitto = {
+    enable = true;
+    listeners = [
+      {
+        omitPasswordAuth = false;
+        settings.allow_anonymous = false;
+        users = {
+          root = {
+            acl = [ "readwrite #" ];
+            hashedPasswordFile = brokerHash "root";
+          };
+          zigbee2mqtt = {
+            acl = [
+              "readwrite zigbee2mqtt/#"
+              "readwrite homeassistant/#" # discovery
+            ];
+            hashedPasswordFile = brokerHash "zigbee2mqtt";
+          };
+          frigate = {
+            acl = [
+              "readwrite frigate/#"
+              "readwrite homeassistant/#" # discovery
+            ];
+            hashedPasswordFile = brokerHash "frigate";
+          };
+          # Home Assistant is the hub for everything on the broker.
+          homeassistant = {
+            acl = [ "readwrite #" ];
+            hashedPasswordFile = brokerHash "homeassistant";
+          };
+        };
+      }
+    ];
+  };
+
+  services.zigbee2mqtt = {
+    enable = true;
+    settings = {
+      # `settings.homeassistant.enabled` is preset from
+      # `services.home-assistant.enable` by the module on 26.05.
+      frontend = {
+        port = 8080;
+      };
+      mqtt = {
+        server = "mqtt://localhost:1883";
+        user = "zigbee2mqtt";
+        # No password here: it comes from ZIGBEE2MQTT_CONFIG_MQTT_PASSWORD
+        # (below), so it never reaches the world-readable Nix store.
+      };
+      permit_join = true;
+      serial = {
+        port = "/dev/serial/by-id/usb-ITead_Sonoff_Zigbee_3.0_USB_Dongle_Plus_24e44b60e544ed11940ad2c90a86e0b4-if00-port0";
+      };
+      advanced = {
+        log_level = "info";
+      };
+    };
+  };
+
+  # Zigbee2MQTT applies ZIGBEE2MQTT_CONFIG_<KEY> env overrides on top of its
+  # config (dist/util/settings.js in 2.14.x). Fails closed: without the file
+  # the broker rejects the client.
+  systemd.services.zigbee2mqtt.serviceConfig.EnvironmentFile =
+    config.sops.templates."zigbee2mqtt.env".path;
+
+  services.matter-server = {
+    enable = true;
+    port = 5580;
+    logLevel = "debug";
+    # Attribute set of extra CLI args (26.05 changed this from a list).
+    extraArgs = { };
+  };
+}

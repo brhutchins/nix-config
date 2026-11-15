@@ -1,8 +1,10 @@
 # `nix-config`
 
-My multi-host macOS (Darwin) Nix flake built with [flake-parts] and a dendritic
-module layout. Manages three hosts from a single flake: a personal Mac mini, a
-personal MacBook, and a work laptop.
+My multi-host Nix flake built with [flake-parts] and a dendritic module
+layout. Manages several hosts from a single flake: personal macOS
+machines and a work laptop (all via nix-darwin), plus a NixOS home
+server. Host names below are this repo's flake keys; rename them when
+adapting the config.
 
 ## Prerequisites
 
@@ -12,6 +14,8 @@ personal MacBook, and a work laptop.
 - [nix-darwin] (pulled in as a flake input — no standalone install needed).
 - macOS on Apple Silicon (`aarch64-darwin`). `x86_64-darwin` is declared in
   `flake/per-system.nix` but untested.
+- For the NixOS host (`hl`): `x86_64-linux`, deployed locally on the server
+  (see below).
 
 ## Before first build
 
@@ -35,12 +39,52 @@ darwin-rebuild switch --flake .#MacMini --impure
 
 | Configuration key     | Host            | Profile   | Home-manager machine        | Nix install  |
 | --------------------- | --------------- | --------- | --------------------------- | ------------ |
-| `darwinConfigurations.MacMini`           | personal Mac mini | `personal` | `darwin-personal.nix`  | Determinate  |
-| `darwinConfigurations.MBA`           | personal MacBook  | `personal` | `darwin-personal.nix`  | Determinate  |
+| `darwinConfigurations.MacMini`           | personal desktop | `personal` | `darwin-personal.nix`  | Determinate  |
+| `darwinConfigurations.MBA`           | personal laptop  | `personal` | `darwin-personal.nix`  | Determinate  |
 | `darwinConfigurations.PLN`  | work laptop       | `work`     | `darwin-pln.nix`       | system nix   |
+| `nixosConfigurations.hl`    | NixOS home server | `nixos/server` | `nixos-hl.nix`         | Determinate  |
 
 The `system.stateVersion` constraint is embedded in each host file and must not
-be changed (6 on the personal hosts, 4 on the work host).
+be changed (6 on the personal hosts, 4 on the work host, `23.11` on `hl`).
+
+## Server secrets (sops-nix)
+
+Service credentials on `hl` are managed with [sops-nix] Encrypted secrets live
+in the **private** `brhutchins/nix-secrets` repo, wired in as the `nix-secrets`
+flake input (`git+ssh`, so any machine that builds `hl` needs read access; a
+read-only GitHub deploy key is enough). Plaintext exists only at activation
+time under `/run/secrets` (tmpfs, root-owned).
+
+Secrets are added and rotated **in nix-secrets, and not in this repo** — its
+README covers the key ceremony (host key on the server, admin key on a machine
+you trust), filling and encrypting values, and rotating users.
+
+### MQTT clients
+
+The broker (`mqtt.nix`) allows no anonymous access. Every client is a user with
+its own password and topic ACL:
+
+| User            | Used by        | Password source                                      | ACL                                 |
+|-----------------|----------------|------------------------------------------------------|-------------------------------------|
+| `root`          | admin          | `mosquitto/root_hashed_password` (hash only)         | `#`                                 |
+| `zigbee2mqtt`   | Zigbee2MQTT    | `mosquitto/zigbee2mqtt_password` via `zigbee2mqtt.env` | `zigbee2mqtt/#`, `homeassistant/#` |
+| `frigate`       | Frigate        | `mosquitto/frigate_password` via `frigate.env`       | `frigate/#`, `homeassistant/#`      |
+| `homeassistant` | Home Assistant | entered in HA's UI                                   | `#`                                 |
+
+Add or rotate a user from a machine holding the admin key — the commands run
+in the nix-secrets repo (see its README, "MQTT users"); then declare any new
+user in `mqtt.nix` and `sops.nix`, bump the `nix-secrets` input
+(`nix flake update nix-secrets`), and rebuild. Create the secrets before
+rebuilding: sops-nix fails activation on a missing key.
+
+- **Frigate:** in `frigate.config.yaml`, set `mqtt: user: frigate` and
+  `password: "{FRIGATE_MQTT_PASSWORD}"`. Frigate substitutes the value from the
+  container environment (`frigate.env`).
+- **Home Assistant:** add the `homeassistant` user and password under
+  Settings → Devices & services → MQTT → Configure (read the password from
+  the nix-secrets repo — see its README).
+- Passwords cross the LAN in cleartext on port 1883. Add a TLS listener if that
+  matters to you.
 
 ## Atuin sync + AI
 
@@ -50,7 +94,7 @@ its own endpoints:
 
 | Section / key            | Used by        | Notes                                                                 |
 | ------------------------ | -------------- | --------------------------------------------------------------------- |
-| `[atuin.sync] address`   | clients        | Sync server URL. Omit on hosts that don't sync (e.g. PLN).            |
+| `[atuin.sync] address`   | clients        | Sync server URL. Omit on hosts that don't sync (e.g. the work host).  |
 | `[atuin.ai.client] endpoint` | clients    | AI bridge URL for this host's CLI.                                    |
 | `[atuin.ai.client] key`  | clients        | Optional token the CLI presents; must match the bridge's server key.  |
 | `[atuin.ai.server] models` | server       | Advertised models; without a non-empty list the AI bridge stays undeployed. |
@@ -67,12 +111,12 @@ cannot get past. Both run natively (no container) as launchd daemons.
 
 SearXNG:
 
-- **PLN:** loopback `127.0.0.1:9443`, JSON API only.
+- **Work laptop:** loopback `127.0.0.1:9443`, JSON API only.
   `local.tools.pi.searxngUrl` points ketch at it.
-- **MacMini:** loopback with the web UI plus the JSON API, exposed over the
-  tailnet by Tailscale Serve as a `/searxng` path mount on 443 (shared with
-  Atuin sync). MacMini and the MacBook point ketch at
-  `https://macmini.tail09722.ts.net/searxng`.
+- **Personal desktop:** loopback with the web UI plus the JSON API, exposed over
+  the tailnet by Tailscale Serve as a `/searxng` path mount on 443 (shared with
+  Atuin sync). Tailnet clients point ketch at
+  `https://<host>.<tailnet>.ts.net/searxng`.
 
 `modules/darwin/searxng.nix` runs `searxng-run` as a launchd daemon. The
 `server.secret_key` is generated on first start into
@@ -82,14 +126,14 @@ template), so no secret is written to the Nix store. Configure per host with
 
 DeGoog (`modules/darwin/degoog.nix`, package in `packages/degoog/`):
 
-- **PLN:** loopback `127.0.0.1:9444` (JSON/UI).
+- **Work laptop:** loopback `127.0.0.1:9444` (JSON/UI).
   `local.tools.pi.degoogUrl` points ketch at it. The Zscaler CA is passed via
   `extraEnvironment` so its outbound engines work.
-- **MacMini:** loopback `127.0.0.1:4444`, exposed over the tailnet by Tailscale
-  Serve as a `/degoog` path mount on 443. Tailscale Serve strips the mount path
-  before proxying, so the Serve target re-adds it
-  (`http://127.0.0.1:4444/degoog`) to match `DEGOOG_BASE_URL`'s path; MacMini and
-  the MacBook point ketch at `https://macmini.tail09722.ts.net/degoog`.
+- **Personal desktop:** loopback `127.0.0.1:4444`, exposed over the tailnet by
+  Tailscale Serve as a `/degoog` path mount on 443. Tailscale Serve strips the
+  mount path before proxying, so the Serve target re-adds it
+  (`http://127.0.0.1:4444/degoog`) to match `DEGOOG_BASE_URL`'s path; tailnet
+  clients point ketch at `https://<host>.<tailnet>.ts.net/degoog`.
 
 The settings password is generated on first start into
 `~/.config/degoog/settings-password` (0600); all mutable state lives under
@@ -102,11 +146,11 @@ whichever of `KETCH_SEARXNG_URL`/`KETCH_DEGOOG_URL` are set; A/B them with
 
 ## Sandboxed Pi (nono)
 
-On the personal hosts (`MBA`, `MacMini`) `pi` is a wrapper that runs the real
-Pi binary under [nono](https://nono.sh). Seatbelt (macOS) / Landlock (Linux)
-enforces the policy before Pi starts: only the working directory, `~/.pi` and
-`~/.plannotator` are writable, keychains and `~/.ssh` stay denied, and every
-provider request carries a per-session phantom token. PLN keeps the plain,
+On the personal hosts `pi` is a wrapper that runs the real Pi binary under
+[nono](https://nono.sh). Seatbelt (macOS) / Landlock (Linux) enforces the policy
+before Pi starts: only the working directory, `~/.pi` and `~/.plannotator` are
+writable, keychains and `~/.ssh` stay denied, and every provider request
+carries a per-session phantom token. The work host keeps the plain,
 unsandboxed binary.
 
 ```sh
@@ -298,8 +342,12 @@ sudo darwin-rebuild switch --flake .#MacMini --impure
 sudo darwin-rebuild switch --flake .#MBA --impure
 sudo darwin-rebuild switch --flake .#PLN --impure
 
+# NixOS host (run on hl).
+sudo nixos-rebuild switch --flake .#hl --impure
+
 # Evaluate a configuration without building
 nix eval .#darwinConfigurations.MacMini.config.system.build.toplevel.drvPath
+nix eval .#nixosConfigurations.hl.config.system.build.toplevel.drvPath --impure
 
 # Build a configuration without switching
 nix build .#darwinConfigurations.MacMini.config.system.build.toplevel
@@ -321,13 +369,27 @@ nix-config/
 │   └── per-system.nix             # Supported systems list
 ├── hosts/                 # Per-host flake-parts modules (thin)
 │   ├── default.nix        # Aggregator: imports each host file explicitly
+│   ├── hl.nix             # NixOS home server
+│   ├── hl/                # Host-local files (hardware scan)
+│   │   └── hardware-configuration.nix
 │   ├── macmini.nix
 │   ├── macbook.nix
 │   └── work.nix
-├── modules/               # nix-darwin modules + the mkHost helper + shared data
+├── modules/               # nix-darwin/nixos modules + the mkHost helpers + shared data
 │   ├── mk-darwin.nix      # mkHost { profile, home, hostConfig } -> darwinSystem
+│   ├── mk-nixos.nix       # mkHost { profile, home, hostConfig } -> nixosSystem
 │   ├── overlays.nix       # Shared overlays (karabiner-elements pin)
 │   ├── data/              # Per-user PII and config (private.toml from ~/.config/nix-config/ + --impure)
+│   ├── nixos/             # NixOS concern modules
+│   │   ├── server/default.nix  # Profile aggregator (all hl concerns)
+│   │   ├── common.nix          # User, packages, nix settings, locale, SSH
+│   │   ├── hardware.nix        # Bluetooth, Intel graphics/VAAPI
+│   │   ├── networking.nix      # NetworkManager, Avahi, Tailscale, NFS, firewall
+│   │   ├── home-assistant.nix  # HA + custom Tuiss2HA component + ESPHome
+│   │   ├── mqtt.nix            # Mosquitto, Zigbee2MQTT, Matter server
+│   │   ├── media.nix           # go2rtc, Frigate/Podman, Jellyfin, Deluge, Homebridge
+│   │   ├── sops.nix            # sops-nix: secrets + templates for hl
+│   │   └── unstable.nix        # pkgs.unstable overlay (HM core tools; system stays stable)
 │   └── darwin/            # Feature-tree modules
 │       ├── common.nix            # Shared: primaryUser, defaults, tailscale, EDITOR
 │       ├── aerospace.nix         # Shared aerospace settings (per-host bits in hostConfig)
@@ -340,11 +402,11 @@ nix-config/
 │       ├── devenv.nix            # Shared: devenv for both profiles
 │       ├── llm.nix               # Personal only (lmstudio)
 │       ├── tsshd.nix             # Personal only (tsshd pkg + launchd agent)
-│       ├── atuin-server.nix      # Personal/MacMini: Atuin sync server (launchd daemon)
-│       ├── atuin-ai-server.nix   # Personal/MacMini + work/PLN: Atuin AI bridge (gated on data.atuin.ai.server.models)
-│       ├── tailscale-serve.nix   # Personal/MacMini: Tailscale Serve TLS -> loopback services
-│       ├── searxng.nix           # Personal/MacMini + work/PLN: loopback SearXNG (JSON API / web UI)
-│       ├── degoog.nix            # Personal/MacMini + work/PLN: loopback DeGoog (per-engine transports)
+│       ├── atuin-server.nix      # Personal desktop: Atuin sync server (launchd daemon)
+│       ├── atuin-ai-server.nix   # Personal desktop + work host: Atuin AI bridge (gated on data.atuin.ai.server.models)
+│       ├── tailscale-serve.nix   # Personal desktop: Tailscale Serve TLS -> loopback services
+│       ├── searxng.nix           # Personal desktop + work host: loopback SearXNG (JSON API / web UI)
+│       ├── degoog.nix            # Personal desktop + work host: loopback DeGoog (per-engine transports)
 │       ├── homebrew-personal.nix # homebrew.enable = false + personal casks
 │       ├── homebrew-work.nix     # homebrew.enable = true  + work casks
 │       ├── unfree-personal.nix   # unstable overlay + allowUnfreePredicate
@@ -364,6 +426,7 @@ nix-config/
 │   │   ├── darwin-personal.nix
 │   │   ├── darwin-pln.nix
 │   │   ├── nixos.nix
+│   │   ├── nixos-hl.nix
 │   │   └── nixos-oracle.nix
 │   └── modules/           # Shared home-manager modules
 │       ├── core/          # Shell, prompt, git, editors, terminals, tmux, zellij
@@ -527,6 +590,38 @@ casks not declared here are uninstalled on `darwin-rebuild switch`.
 
 That's it — `flake.nix` does not need editing (the host count is
 discovered via `hosts/default.nix`).
+
+### Edit the Frigate camera config
+
+`hl` runs Frigate (see `modules/nixos/media.nix`) with its config bind-mounted
+from a host-local file:
+
+```
+~/.config/nix-config/frigate.config.yaml
+```
+
+It sits next to `private.toml` because it is private rather than secret: the
+camera list, motion masks and zone polygons describe the layout of the house,
+so they are not committed. Everything repository-worthy (the Podman container,
+go2rtc streams, RTSP credentials) lives in Nix and in sops.
+
+To change cameras or zones you can either edit that file on `hl` and run
+`systemctl restart podman-frigate`, or use Frigate's UI config editor — the
+mount is writable and the UI writes straight back to this file. Notes:
+
+- The copy in `~/.config/frigate/config.yaml` is shadowed by the bind and
+  unused. Delete it if it causes confusion.
+- Nothing audits changes to the file: it is outside git and not in sops. If you
+  want a history, treat it like a secret (see "Server secrets (sops-nix)").
+- Bind sources that get replaced by an editor (write-and-rename) detach from the
+  running container, so a restart is still the reliable way to apply edits.
+- `users.users.<name>.home` (derived from `username` in `private.toml`) is
+  what builds the path, so there is no `/home/<name>` literal in the repo.
+- If the file is missing, `podman-frigate` refuses to start with an explicit
+  message rather than letting podman create a directory in its place.
+- MQTT: the broker requires a password. Set `mqtt: user: frigate` and
+  `password: "{FRIGATE_MQTT_PASSWORD}"` in the config. An anonymous MQTT block
+  will be refused. See "MQTT clients" under "Server secrets".
 
 ### Add a new feature module
 

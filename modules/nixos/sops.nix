@@ -1,0 +1,77 @@
+# sops-nix wiring for server credentials. The encrypted file lives in the
+# *private* nix-secrets repo (the `nix-secrets` flake input; this config repo
+# is public, so no ciphertext is committed here). Plaintext is only ever
+# materialised at activation time in /run/secrets (tmpfs, root-owned). The age
+# private key is host-local at /var/lib/sops-nix/key.txt (0600, not in any
+# repo — back it up).
+#
+# Recipients and creation rules for hl.yaml live in the nix-secrets repo's
+# .sops.yaml.
+{ config, inputs, lib, ... }: {
+  imports = [ inputs.sops-nix.nixosModules.sops ];
+
+  sops = {
+    defaultSopsFile = "${inputs.nix-secrets}/hl.yaml";
+    # Dedicated age key for this host (created with `age-keygen`), shared with
+    # no other machine, so a compromised key only exposes hl's secrets.
+    age.keyFile = "/var/lib/sops-nix/key.txt";
+
+    secrets = {
+      # MQTT: broker hashes (read by mqtt.nix) and client passwords (read by
+      # the env templates below). Home Assistant's plaintext password is only
+      # needed in its UI, so it is not declared here.
+      "mosquitto/root_hashed_password" = { };
+      "mosquitto/zigbee2mqtt_hashed_password" = { };
+      "mosquitto/zigbee2mqtt_password" = { };
+      "mosquitto/frigate_hashed_password" = { };
+      "mosquitto/frigate_password" = { };
+      "mosquitto/homeassistant_hashed_password" = { };
+      # Camera RTSP credentials are consumed through the go2rtc template below.
+      "go2rtc/front_entrance_pin" = { };
+      "go2rtc/hallway_pin" = { };
+      "rtsp/front_entrance_user" = { };
+      "rtsp/front_entrance_password" = { };
+      "rtsp/hallway_user" = { };
+      "rtsp/hallway_password" = { };
+    };
+
+    # Rendered at activation time with placeholder substitution, so no secret
+    # is interpolated during evaluation or embedded in the Nix store.
+    # Environment files for clients that take MQTT credentials from the env.
+    # Zigbee2MQTT: ZIGBEE2MQTT_CONFIG_MQTT_PASSWORD (see mqtt.nix).
+    # Frigate: referenced as {FRIGATE_MQTT_PASSWORD} in its config (see README).
+    templates."zigbee2mqtt.env" = {
+      mode = "0400";
+      content = ''
+        ZIGBEE2MQTT_CONFIG_MQTT_PASSWORD=${config.sops.placeholder."mosquitto/zigbee2mqtt_password"}
+      '';
+    };
+    templates."frigate.env" = {
+      mode = "0400";
+      content = ''
+        FRIGATE_MQTT_PASSWORD=${config.sops.placeholder."mosquitto/frigate_password"}
+      '';
+    };
+
+    # Camera credentials are substituted into URLs below, so they must not
+    # contain URL-reserved characters (see README, "Server secrets").
+    templates."go2rtc.yaml" = {
+      mode = "0600";
+      content = ''
+        homekit:
+          front_entrance:
+            pin: ${config.sops.placeholder."go2rtc/front_entrance_pin"}
+          hallway:
+            pin: ${config.sops.placeholder."go2rtc/hallway_pin"}
+        streams:
+          front_entrance: "rtsp://${config.sops.placeholder."rtsp/front_entrance_user"}:${config.sops.placeholder."rtsp/front_entrance_password"}@192.168.86.20:554/videoMain"
+          front_entrance_sub: "rtsp://${config.sops.placeholder."rtsp/front_entrance_user"}:${config.sops.placeholder."rtsp/front_entrance_password"}@192.168.86.20:554/videoSub"
+          # hallway was previously served from a bcs HTTP→FLV bridge; switch
+          # back to rtsp://…@192.168.86.34/Preview_01_{main,sub} with the
+          # placeholders above if the cameras move to RTSP-only.
+          hallway: "ffmpeg:http://192.168.86.34/flv?port=1935&app=bcs&stream=channel0_main.bcs&user=${config.sops.placeholder."rtsp/hallway_user"}&password=${config.sops.placeholder."rtsp/hallway_password"}#video=copy#audio=copy#audio=opus"
+          hallway_sub: "ffmpeg:http://192.168.86.34/flv?port=1935&app=bcs&stream=channel0_sub.bcs&user=${config.sops.placeholder."rtsp/hallway_user"}&password=${config.sops.placeholder."rtsp/hallway_password"}#video=copy#audio=copy#audio=opus"
+      '';
+    };
+  };
+}

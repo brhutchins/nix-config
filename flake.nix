@@ -1,5 +1,5 @@
 {
-  description = "Multi-host Darwin flake";
+  description = "Multi-host flake (macOS via nix-darwin, NixOS servers)";
 
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.05";
@@ -9,6 +9,24 @@
     home-manager = {
       url = "github:nix-community/home-manager/release-26.05";
       inputs.nixpkgs.follows = "nixpkgs";
+    };
+    # Server credentials (hl): age-encrypted YAML in the *private*
+    # brhutchins/nix-secrets repo (this repo is public, so no ciphertext lives
+    # here), decrypted at activation time into /run/secrets. Follows nixpkgs so
+    # it never pulls a second nixpkgs into the lock file.
+    sops-nix = {
+      # Pinned by rev: flake.lock generation from the sandbox cannot resolve
+      # branch HEADs (api.github.com is blocked); retag freely later.
+      url = "github:Mic92/sops-nix/60182817ee048ac94b4c68ea76d5ef2e8aac730d";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
+    # The encrypted secrets themselves, consumed by modules/nixos/sops.nix as
+    # the defaultSopsFile. Private repo: git+ssh, so every machine that builds
+    # hl (and every `nix flake lock`) needs a GitHub key with read access —
+    # a read-only deploy key is enough. Source only, no flake outputs.
+    nix-secrets = {
+      url = "git+ssh://git@github.com/brhutchins/nix-secrets.git";
+      flake = false;
     };
     nixvim = {
       url = "github:nix-community/nixvim/nixos-26.05";

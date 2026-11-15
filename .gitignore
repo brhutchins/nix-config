@@ -30,3 +30,10 @@ Temporary Items
 .direnv
 .cache
 result
+
+# Local secrets (never commit)
+secrets.nix
+
+# Host-local Frigate camera config (camera list, motion masks, zone geometry).
+# Lives in ~/.config/nix-config/frigate.config.yaml, outside the repo.
+frigate.config.yaml
