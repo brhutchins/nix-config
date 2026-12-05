@@ -83,6 +83,16 @@ in
         currency = "EUR";
       };
       frontend = { };
+      # Tailscale Serve terminates TLS on loopback and forwards the client IP in
+      # X-Forwarded-For. Home Assistant answers 400 Bad Request to XFF from a
+      # proxy it does not trust (components/http/forwarded.py), so the tailnet
+      # URL is unusable without this, while the plain LAN URL keeps working.
+      # Trusting 127.0.0.1 also makes login rate limiting and ip_ban see real
+      # client IPs instead of the proxy's.
+      http = {
+        use_x_forwarded_for = true;
+        trusted_proxies = [ "127.0.0.1/32" ];
+      };
       mobile_app = { };
       "automation ui" = "!include automations.yaml";
       "script ui" = "!include scripts.yaml";
