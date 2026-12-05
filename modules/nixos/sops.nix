@@ -18,14 +18,15 @@
 
     secrets = {
       # MQTT: broker hashes (read by mqtt.nix) and client passwords (read by
-      # the env templates below). Home Assistant's plaintext password is only
-      # needed in its UI, so it is not declared here.
+      # the env templates below). Home Assistant and Itho plaintext passwords
+      # are only needed in their UIs, so they are not declared here.
       "mosquitto/root_hashed_password" = { };
       "mosquitto/zigbee2mqtt_hashed_password" = { };
       "mosquitto/zigbee2mqtt_password" = { };
       "mosquitto/frigate_hashed_password" = { };
       "mosquitto/frigate_password" = { };
       "mosquitto/homeassistant_hashed_password" = { };
+      "mosquitto/itho_hashed_password" = { };
       # Camera RTSP credentials are consumed through the go2rtc template below.
       "go2rtc/front_entrance_pin" = { };
       "go2rtc/hallway_pin" = { };
@@ -66,11 +67,11 @@
         streams:
           front_entrance: "rtsp://${config.sops.placeholder."rtsp/front_entrance_user"}:${config.sops.placeholder."rtsp/front_entrance_password"}@192.168.86.20:554/videoMain"
           front_entrance_sub: "rtsp://${config.sops.placeholder."rtsp/front_entrance_user"}:${config.sops.placeholder."rtsp/front_entrance_password"}@192.168.86.20:554/videoSub"
-          # hallway was previously served from a bcs HTTP→FLV bridge; switch
-          # back to rtsp://…@192.168.86.34/Preview_01_{main,sub} with the
-          # placeholders above if the cameras move to RTSP-only.
-          hallway: "ffmpeg:http://192.168.86.34/flv?port=1935&app=bcs&stream=channel0_main.bcs&user=${config.sops.placeholder."rtsp/hallway_user"}&password=${config.sops.placeholder."rtsp/hallway_password"}#video=copy#audio=copy#audio=opus"
-          hallway_sub: "ffmpeg:http://192.168.86.34/flv?port=1935&app=bcs&stream=channel0_sub.bcs&user=${config.sops.placeholder."rtsp/hallway_user"}&password=${config.sops.placeholder."rtsp/hallway_password"}#video=copy#audio=copy#audio=opus"
+          # Keep the RTSP source the channel-based config used; the BCS
+          # HTTP->FLV bridge is the older fallback and needs ffmpeg plus a
+          # `#video=copy#audio=opus` fragment, so it is not the default here.
+          hallway: "rtsp://${config.sops.placeholder."rtsp/hallway_user"}:${config.sops.placeholder."rtsp/hallway_password"}@192.168.86.34/Preview_01_main"
+          hallway_sub: "rtsp://${config.sops.placeholder."rtsp/hallway_user"}:${config.sops.placeholder."rtsp/hallway_password"}@192.168.86.34/Preview_01_sub"
       '';
     };
   };

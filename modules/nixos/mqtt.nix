@@ -38,6 +38,16 @@ in
             ];
             hashedPasswordFile = brokerHash "frigate";
           };
+          # Itho WiFi add-on: state/commands on `itho/#`, MQTT discovery on
+          # `homeassistant/#`. Keep `mqtt_base_topic` on the add-on at its
+          # default `itho` (or extend this ACL if that is changed).
+          itho = {
+            acl = [
+              "readwrite itho/#"
+              "readwrite homeassistant/#" # discovery
+            ];
+            hashedPasswordFile = brokerHash "itho";
+          };
           # Home Assistant is the hub for everything on the broker.
           homeassistant = {
             acl = [ "readwrite #" ];

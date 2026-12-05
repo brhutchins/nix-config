@@ -73,6 +73,7 @@ its own password and topic ACL:
 | `root`          | admin          | `mosquitto/root_hashed_password` (hash only)         | `#`                                 |
 | `zigbee2mqtt`   | Zigbee2MQTT    | `mosquitto/zigbee2mqtt_password` via `zigbee2mqtt.env` | `zigbee2mqtt/#`, `homeassistant/#` |
 | `frigate`       | Frigate        | `mosquitto/frigate_password` via `frigate.env`       | `frigate/#`, `homeassistant/#`      |
+| `itho`          | Itho WiFi add-on | entered in the add-on's MQTT setup                 | `itho/#`, `homeassistant/#`         |
 | `homeassistant` | Home Assistant | entered in HA's UI                                   | `#`                                 |
 
 Add or rotate a user from a machine holding the admin key — the commands run
@@ -87,6 +88,10 @@ rebuilding: sops-nix fails activation on a missing key.
 - **Home Assistant:** add the `homeassistant` user and password under
   Settings → Devices & services → MQTT → Configure (read the password from
   the nix-secrets repo — see its README).
+- **Itho WiFi add-on:** in the add-on's web UI, point MQTT at `hl`/the host IP,
+  port `1883`, username `itho`, and the password from the nix-secrets repo.
+  Leave the base topic at its default `itho` and the HA discovery topic at
+  `homeassistant`; the ACL above covers both.
 - Passwords cross the LAN in cleartext on port 1883. Add a TLS listener if that
   matters to you.
 
