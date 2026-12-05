@@ -9,9 +9,13 @@
     (modulesPath + "/installer/scan/not-detected.nix")
   ];
 
-  boot.initrd.availableKernelModules = [ "xhci_pci" "ahci" "nvme" "usb_storage" "usbhid" "sd_mod" "sdhci_pci" "rtsx_usb_sdmmc" "ip6table_filter" ];
+  # NOTE: `ip6table_filter` was generated here, but Linux 6.18 no longer builds
+  # the legacy x_tables filter tables (CONFIG_NETFILTER_XTABLES_LEGACY is off),
+  # so requesting that module fails the initrd module-shrinking step. It is not
+  # needed: the host firewall is disabled and nftables is used instead.
+  boot.initrd.availableKernelModules = [ "xhci_pci" "ahci" "nvme" "usb_storage" "usbhid" "sd_mod" "sdhci_pci" "rtsx_usb_sdmmc" ];
   boot.initrd.kernelModules = [ ];
-  boot.kernelModules = [ "kvm-intel" "ip6table_filter" ];
+  boot.kernelModules = [ "kvm-intel" ];
   boot.extraModulePackages = [ ];
 
   fileSystems."/" = {

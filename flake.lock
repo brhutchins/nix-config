@@ -461,6 +461,22 @@
         "type": "github"
       }
     },
+    "nix-secrets": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1796487088,
+        "narHash": "sha256-+9hHO6wcVKpo7Kd/VATTkTsx+63BKocVe5jAWt57JvM=",
+        "ref": "refs/heads/main",
+        "rev": "add1a41a6ad56da084529dfec5a70eb6a85af948",
+        "revCount": 4,
+        "type": "git",
+        "url": "ssh://git@github.com/brhutchins/nix-secrets.git"
+      },
+      "original": {
+        "type": "git",
+        "url": "ssh://git@github.com/brhutchins/nix-secrets.git"
+      }
+    },
     "nixpkgs": {
       "locked": {
         "lastModified": 1787962033,
@@ -751,6 +767,7 @@
         "mole-nix": "mole-nix",
         "nix-darwin": "nix-darwin",
         "nix-index-database": "nix-index-database",
+        "nix-secrets": "nix-secrets",
         "nixpkgs": "nixpkgs_3",
         "nixpkgs-unstable": "nixpkgs-unstable",
         "nixvim": "nixvim",

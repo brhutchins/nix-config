@@ -74,6 +74,7 @@ in
       };
       permit_join = true;
       serial = {
+        adapter = "zstack";
         port = "/dev/serial/by-id/usb-ITead_Sonoff_Zigbee_3.0_USB_Dongle_Plus_24e44b60e544ed11940ad2c90a86e0b4-if00-port0";
       };
       advanced = {
