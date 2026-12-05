@@ -50,6 +50,7 @@ in
       "google_wifi"
       "home_connect"
       "homekit"
+      "homewizard"
       "image_upload"
       "matter"
       "met"
