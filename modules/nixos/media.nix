@@ -24,6 +24,10 @@ in {
   # Nix store. The module's own store-rendered settings file is bypassed.
   services.go2rtc.enable = true;
   systemd.services.go2rtc = {
+    # go2rtc resolves `ffmpeg:` sources through PATH. The module-generated
+    # config used to embed an absolute ffmpeg path; the sops template does not,
+    # so keep ffmpeg on the service PATH.
+    path = [ pkgs.ffmpeg-headless ];
     serviceConfig = {
       LoadCredential = "go2rtc.yaml:${config.sops.templates."go2rtc.yaml".path}";
       ExecStart = lib.mkForce "${pkgs.go2rtc}/bin/go2rtc -config %d/go2rtc.yaml";
@@ -82,6 +86,8 @@ in {
       Restart = lib.mkOverride 90 "always";
       # A missing bind source makes podman's -v create a *directory* there, so
       # fail early with a readable message instead of a confusing startup error.
+      # Seeding the host-local file is an operator migration step (see README);
+      # the flake must not mutate user state to paper over a missing config.
       ExecStartPre = lib.mkBefore [
         (pkgs.writeShellScript "frigate-config-guard" ''
           if [ ! -f ${lib.escapeShellArg frigateConfig} ]; then

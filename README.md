@@ -618,8 +618,18 @@ To change cameras or zones you can either edit that file on `hl` and run
 `systemctl restart podman-frigate`, or use Frigate's UI config editor — the
 mount is writable and the UI writes straight back to this file. Notes:
 
-- The copy in `~/.config/frigate/config.yaml` is shadowed by the bind and
-  unused. Delete it if it causes confusion.
+- On a host migrating from the old channel-based config, move the file once
+  (as the service user, before the first rebuild):
+
+  ```sh
+  install -d ~/.config/nix-config
+  install -m 0644 ~/.config/frigate/config.yaml \
+    ~/.config/nix-config/frigate.config.yaml
+  ```
+
+  The old copy is then shadowed and unused. Delete it once the new file is in
+  place if it causes confusion. On a fresh host there is nothing to migrate:
+  write the file directly, or copy it from another Frigate host you control.
 - Nothing audits changes to the file: it is outside git and not in sops. If you
   want a history, treat it like a secret (see "Server secrets (sops-nix)").
 - Bind sources that get replaced by an editor (write-and-rename) detach from the
@@ -627,7 +637,8 @@ mount is writable and the UI writes straight back to this file. Notes:
 - `users.users.<name>.home` (derived from `username` in `private.toml`) is
   what builds the path, so there is no `/home/<name>` literal in the repo.
 - If the file is missing, `podman-frigate` refuses to start with an explicit
-  message rather than letting podman create a directory in its place.
+  message rather than letting podman create a directory in its place. This is
+  also what a fresh host does until the operator writes the file.
 - MQTT: the broker requires a password. Set `mqtt: user: frigate` and
   `password: "{FRIGATE_MQTT_PASSWORD}"` in the config. An anonymous MQTT block
   will be refused. See "MQTT clients" under "Server secrets".
