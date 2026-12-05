@@ -113,6 +113,24 @@ in
       default = false;
       description = "Whether to point SSL tooling at the Darwin Zscaler CA bundle.";
     };
+
+    # Signing is chosen per host rather than derived from `work`, so headless
+    # servers with no gpg key can sign with their existing SSH key (or not at
+    # all) instead of demanding the OpenPGP key.
+    git.signing = mkOption {
+      type = types.enum [
+        "gpg"
+        "ssh"
+        "off"
+      ];
+      default = if cfg.work.enable then "ssh" else "gpg";
+      description = ''
+        How git signs commits. "gpg" uses the OpenPGP key 178AD48BC452AEB5 and
+        requires its secret key on the host. "ssh" uses
+        ~/.ssh/<signingKey>.pub, which needs no gpg and is what headless hosts
+        should use. "off" leaves commits unsigned.
+      '';
+    };
   };
 
   config = {
@@ -975,16 +993,16 @@ ${optionalString config.local.tools.plannotator-tui.herdr.enable ''
           };
           init.defaultBranch = "main";
           core.editor = "nvim";
-          commit.gpgsign = true;
+          commit.gpgsign = cfg.git.signing != "off";
         }
-        (mkIf cfg.work.enable {
+        (mkIf (cfg.git.signing == "gpg") {
+          user.signingkey = "178AD48BC452AEB5";
+          gpg.format = "openpgp";
+        })
+        (mkIf (cfg.git.signing == "ssh") {
           user.signingkey = gitSigningKeyPath;
           gpg.format = "ssh";
           gpg.ssh.allowedSignersFile = config.home.homeDirectory + "/.config/git/allowed_signers";
-        })
-        (mkIf (!cfg.work.enable) {
-          user.signingkey = "178AD48BC452AEB5";
-          gpg.format = "openpgp";
         })
         (mkIf cfg.work.enable {
           "url \"ssh://git@github.com/prlb-gts/\"".insteadOf = "https://github.com/prlb-gts/";
@@ -1006,7 +1024,7 @@ ${optionalString config.local.tools.plannotator-tui.herdr.enable ''
       ];
     };
 
-    home.file.".config/git/allowed_signers" = mkIf cfg.work.enable {
+    home.file.".config/git/allowed_signers" = mkIf (cfg.git.signing == "ssh") {
       text = "${gitEmail} ${builtins.readFile gitSigningKeyPath}";
     };
 

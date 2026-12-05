@@ -18,6 +18,9 @@
     imports = [ ../modules/core ];
     local = {
       core.gui.enable = false;
+      # No gpg secret key on this headless host: sign with the SSH key it
+      # already uses for `git+ssh` (nix-secrets input) instead.
+      core.git.signing = "ssh";
     };
 
     # Packages to install

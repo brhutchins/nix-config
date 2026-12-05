@@ -47,6 +47,10 @@ darwin-rebuild switch --flake .#MacMini --impure
 The `system.stateVersion` constraint is embedded in each host file and must not
 be changed (6 on the personal hosts, 4 on the work host, `23.11` on `hl`).
 
+### Git commit signing
+
+`local.core.git.signing` picks the signing scheme per host.
+
 ## Server secrets (sops-nix)
 
 Service credentials on `hl` are managed with [sops-nix] Encrypted secrets live
