@@ -95,6 +95,40 @@ rebuilding: sops-nix fails activation on a missing key.
 - Passwords cross the LAN in cleartext on port 1883. Add a TLS listener if that
   matters to you.
 
+## Tailnet-only web access (hl)
+
+| Tailnet URL                             | Service              | Loopback target                    |
+| --------------------------------------- | -------------------- | ---------------------------------- |
+| `https://hl.<tailnet>.ts.net/`          | Home Assistant       | `http://127.0.0.1:8123`            |
+| `https://hl.<tailnet>.ts.net:8443`      | Frigate (auth UI)    | `https+insecure://127.0.0.1:8971`  |
+| `https://hl.<tailnet>.ts.net:8444`      | go2rtc               | `http://127.0.0.1:1984`            |
+| `https://hl.<tailnet>.ts.net:8445`      | Zigbee2MQTT          | `http://127.0.0.1:8080`            |
+| `https://hl.<tailnet>.ts.net:8446`      | ESPHome dashboard    | `http://127.0.0.1:6052`            |
+| `https://hl.<tailnet>.ts.net:8447`      | Deluge web           | `http://127.0.0.1:8112`            |
+| `https://hl.<tailnet>.ts.net:8448`      | Homebridge UI        | `http://127.0.0.1:8581`            |
+
+### Frigate over TLS
+
+Two certificates, two audiences — both intentional:
+
+| Where   | URL                                | Certificate                                     |
+| ------- | ---------------------------------- | ----------------------------------------------- |
+| LAN     | `https://<lan-ip>:8971`            | Frigate's self-signed, generated on first start |
+| Tailnet | `https://hl.<tailnet>.ts.net:8443` | Let's Encrypt, via Tailscale Serve              |
+
+The self-signed pair is generated into `/config/tls/` — on `hl` that is
+`~/.config/frigate/tls/{privkey.pem,fullchain.pem}`, since `/config` is the
+bind-mounted `~/.config/frigate` — so it is **stable across container recreates
+and rebuilds** and the browser decision is one-time. It is issued with `openssl
+... -days 365` and only regenerated when the files are missing, so it will pop
+the warning again around a year on: delete `~/.config/frigate/tls` and restart
+`podman-frigate` for a fresh one.
+
+Frigate prefers real certs at `/etc/letsencrypt/live/frigate/{privkey.pem,fullchain.pem}`
+over the self-signed pair. Mounting `tailscale cert` output (or a certbot live
+directory, plus its `archive` for the symlinks) there makes the LAN port serve a
+valid certificate too.
+
 ## Atuin sync + AI
 
 Private values live under `[atuin]` in `~/.config/nix-config/private.toml`.
@@ -398,6 +432,7 @@ nix-config/
 │   │   ├── mqtt.nix            # Mosquitto, Zigbee2MQTT, Matter server
 │   │   ├── media.nix           # go2rtc, Frigate/Podman, Jellyfin, Deluge, Homebridge
 │   │   ├── sops.nix            # sops-nix: secrets + templates for hl
+│   │   ├── tailscale-serve.nix # `tailscale serve` routes (tailnet-only TLS) for the hl UIs
 │   │   └── unstable.nix        # pkgs.unstable overlay (HM core tools; system stays stable)
 │   └── darwin/            # Feature-tree modules
 │       ├── common.nix            # Shared: primaryUser, defaults, tailscale, EDITOR

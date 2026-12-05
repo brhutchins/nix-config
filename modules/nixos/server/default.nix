@@ -9,5 +9,10 @@
     ../mqtt.nix
     ../media.nix
     ../sops.nix
+    ../tailscale-serve.nix
   ];
+
+  # Concern modules above contribute their own routes; this only turns the
+  # mechanism on (`tailscale serve`, i.e. tailnet-only, never `funnel`).
+  local.nixos.tailscaleServe.enable = true;
 }

@@ -65,12 +65,18 @@ in {
     # host-local config (sops-rendered, see sops.nix).
     environmentFiles = [ config.sops.templates."frigate.env".path ];
     ports = [
-      # "1984:1984/tcp"
+      # 8971 is published on the LAN on purpose: local access is wanted even
+      # though it means Frigate's own self-signed certificate. That cert is
+      # generated once into /config/tls (here ~/.config/frigate/tls), so it
+      # survives container recreates and a browser exception keeps working;
+      # see README, "Frigate over TLS". Tailnet devices use the Serve route
+      # (tailscale-serve.nix) instead and never see this certificate.
       "8971:8971/tcp"
-      "5000:5000/tcp"
-      # "8554:8554/tcp"
-      # "8555:8555/tcp"
-      # "8555:8555/udp"
+      # 5000 is the *unauthenticated* internal API. Only Home Assistant on this
+      # host needs it (the server-side integration), so keep it off the LAN.
+      "127.0.0.1:5000:5000/tcp"
+      # Not published: 1984 (go2rtc UI, served via Serve), 8554/8555 (go2rtc
+      # RTSP/WebRTC, pulled by Frigate in-container over the podman network).
     ];
     log-driver = "journald";
     extraOptions = [
@@ -145,6 +151,32 @@ in {
     web = {
       enable = true;
       openFirewall = true;
+    };
+  };
+
+  # Tailnet-only HTTPS in front of the hl web UIs (see tailscale-serve.nix).
+  # Frigate is reachable both ways: on the LAN as https://<lan-ip>:8971 with its
+  # own self-signed cert, and on the tailnet as https://<host>.<tailnet>.ts.net:8443
+  # with a real one. Serve talks to 8971 with verification off over loopback, so
+  # the tailnet path never exposes that certificate. The other apps assume they
+  # are mounted at root, hence a port each.
+  local.nixos.tailscaleServe.routes = {
+    frigate = {
+      httpsPort = 8443;
+      target = "https+insecure://127.0.0.1:8971";
+    };
+    go2rtc = {
+      httpsPort = 8444;
+      target = "http://127.0.0.1:1984";
+    };
+    deluge = {
+      httpsPort = 8447;
+      target = "http://127.0.0.1:${toString config.services.deluge.web.port}";
+    };
+    homebridge = {
+      # Container UI; host networking, so it answers on loopback too.
+      httpsPort = 8448;
+      target = "http://127.0.0.1:8581";
     };
   };
 

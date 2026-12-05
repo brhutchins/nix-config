@@ -94,4 +94,16 @@ in
   };
 
   services.esphome.enable = true;
+
+  # Tailnet-only HTTPS in front of both UIs.
+  local.nixos.tailscaleServe.routes = {
+    home-assistant = {
+      # 443: the hub is the one thing worth an unported URL.
+      target = "http://127.0.0.1:${toString config.services.home-assistant.config.http.server_port}";
+    };
+    esphome = {
+      httpsPort = 8446;
+      target = "http://127.0.0.1:${toString config.services.esphome.port}";
+    };
+  };
 }

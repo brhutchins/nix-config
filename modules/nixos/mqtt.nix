@@ -96,4 +96,13 @@ in
     # Attribute set of extra CLI args (26.05 changed this from a list).
     extraArgs = { };
   };
+
+  # Tailnet-only HTTPS for the Zigbee2MQTT frontend (websockets included; Serve
+  # proxies them). Mosquitto itself is deliberately not routed: its clients are
+  # ESP/Itho devices on the LAN, and a `--tls-terminated-tcp` forward would need
+  # Tailscale's CA installed on each of them for nothing.
+  local.nixos.tailscaleServe.routes.zigbee2mqtt = {
+    httpsPort = 8445;
+    target = "http://127.0.0.1:${toString config.services.zigbee2mqtt.settings.frontend.port}";
+  };
 }

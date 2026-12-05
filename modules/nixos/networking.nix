@@ -95,6 +95,9 @@
       8971
       10443
     ];
+    # 8971 stays open: Frigate is deliberately reachable on the LAN with its
+    # self-signed certificate. Tailnet devices use the Tailscale Serve route,
+    # and 5000 (unauthenticated API) is loopback-only.
     allowedTCPPortRanges = [
       { from = 21063; to = 21066; }
       { from = 6881; to = 6889; }
