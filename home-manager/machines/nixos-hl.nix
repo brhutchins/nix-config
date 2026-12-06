@@ -21,6 +21,22 @@
       # No gpg secret key on this headless host: sign with the SSH key it
       # already uses for `git+ssh` (nix-secrets input) instead.
       core.git.signing = "ssh";
+
+      tools.atuin.enable = true;
+      tools.pi = {
+        enable = true;
+        # Same search instances as the Macs. Both are served by the Mac Mini
+        # over Tailscale Serve, so hl reaches them via the tailnet.
+        searxngUrl = "https://macmini.tail09722.ts.net/searxng";
+        degoogUrl = "https://macmini.tail09722.ts.net/degoog";
+        sandbox = {
+          enable = true;
+          # Read-only GitHub API via the fine-grained PAT stored under
+          # account `GH_TOKEN` in nono's keystore. On Linux that keystore is
+          # the Secret Service keyring.
+          githubRead = true;
+        };
+      };
     };
 
     # Packages to install
