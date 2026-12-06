@@ -25,8 +25,11 @@
 
   services.tailscale.enable = true;
 
-  security.pki.caCertificateBlacklist = [
-    "Comodo AAA Services root"
-    "emSign ECC Root CA - G3"
-  ];
+  # No `security.pki.caCertificateBlacklist` needed: nix-darwin's
+  # modules/security/pki already blacklists "Comodo AAA Services root"
+  # (CVE-2026-111943) and only blacklists the compromised eMudhra roots
+  # (emSign ECC Root CA - G3 etc.) when pkgs.cacert.version < 3.131.1.
+  # NSS 3.131.1 dropped those certs, and buildcatrust hard-fails on
+  # blacklist entries missing from certdata (NixOS/nixpkgs#249080), which
+  # is exactly what broke the 26.11 bump.
 }
