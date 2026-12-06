@@ -9,7 +9,7 @@
 # The native terminal-annotation runtime (`herdr-annotate`) is built here;
 # document/reply review reuses the plannotator-tui package. Its crate sets
 # `rust-version = "1.96"` and Cargo enforces it, so the caller must pass a
-# rustPlatform of at least 1.96 (nixpkgs-unstable; stable 26.05 is 1.95).
+# rustPlatform of at least 1.96 (nixpkgs 26.11 ships 1.99).
 let
   runtime = rustPlatform.buildRustPackage {
     pname = "herdr-annotate";

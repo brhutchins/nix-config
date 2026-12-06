@@ -6,13 +6,21 @@
 
   services.avahi = {
     enable = true;
-    publish = {
-      enable = true;
-      userServices = true;
-    };
     openFirewall = true;
-    ipv6 = true;
-    ipv4 = true;
+    # 26.11 moved the old top-level `ipv4`/`ipv6`/`publish.*` options into
+    # `settings` (avahi-daemon.conf keys). Publishing is off in Avahi's own
+    # defaults, hence the explicit `disable-* = false`.
+    settings = {
+      server = {
+        use-ipv4 = true;
+        use-ipv6 = true;
+      };
+      publish = {
+        disable-publishing = false;
+        disable-user-service-publishing = false;
+        publish-addresses = true;
+      };
+    };
   };
 
   fileSystems."/mnt/nas" = {

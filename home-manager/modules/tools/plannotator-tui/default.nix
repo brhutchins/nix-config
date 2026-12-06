@@ -6,17 +6,12 @@ let
   cfg = config.local.tools.plannotator-tui;
   settingsFormat = pkgs.formats.toml { };
 
-  system = pkgs.stdenv.hostPlatform.system;
-  # herdr-annotate requires rustc >= 1.96; stable 26.05 ships 1.95.
-  unstable = inputs.nixpkgs-unstable.legacyPackages.${system};
-
   package = pkgs.callPackage ../../../../packages/plannotator-tui {
     src = inputs.plannotator-tui;
   };
 
   # The full Herdr Annotate plugin directory (manifest + both binaries).
   herdrPlugin = pkgs.callPackage ../../../../packages/plannotator-tui-herdr-plugin {
-    rustPlatform = unstable.rustPlatform;
     src = inputs.herdr-annotate;
     plannotator-tui = package;
   };

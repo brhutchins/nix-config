@@ -14,10 +14,13 @@
     })
   ];
 
-  nixpkgs.config.allowUnfreePredicate = pkg: builtins.elem (lib.getName pkg) [
-    "lmstudio"
-    "raycast"
-    "vim-choosewin"
-    "blink-cmp-spell"
-  ];
+  nixpkgs.config.allowUnfreePredicate = pkg:
+    builtins.elem (lib.getName pkg) [
+      # nixvim 26.11 maps `lsp.servers.copilot` to this package.
+      "copilot-language-server"
+      "lmstudio"
+      "raycast"
+      "vim-choosewin"
+      "blink-cmp-spell"
+    ];
 }

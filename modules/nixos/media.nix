@@ -49,7 +49,13 @@ in {
   virtualisation.oci-containers.backend = "podman";
 
   virtualisation.oci-containers.containers."frigate" = {
-    image = "ghcr.io/blakeblackshear/frigate:stable";
+    # Pinned release rather than the moving `stable` tag: the running version
+    # is then visible in the repo instead of only on the host. Bump this and
+    # the HA integration (home-assistant-custom-components.frigate, from the
+    # same nixpkgs revision) together, then check `podman logs frigate` for
+    # config deprecations — a new tag is pulled when the unit starts (the pull
+    # policy is `missing`).
+    image = "ghcr.io/blakeblackshear/frigate:0.18.3";
     volumes = [
       "/tmp/cache:/tmp/cache:rw"
       "/etc/localtime:/etc/localtime:ro"
@@ -182,7 +188,11 @@ in {
 
   # Containers
   virtualisation.oci-containers.containers."homebridge-homebridge" = {
-    image = "homebridge/homebridge:latest";
+    # Upstream publishes no semver tags for this image — only `latest`,
+    # date-stamped builds, and `beta`/`alpha` — so pin the build date. `latest`
+    # currently resolves to this same image; pinning keeps a redeploy from
+    # silently jumping to a newer build.
+    image = "homebridge/homebridge:2026-12-03";
     volumes = [
       "${home}/volumes/homebridge:/homebridge:rw"
     ];

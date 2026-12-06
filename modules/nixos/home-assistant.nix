@@ -3,16 +3,18 @@
 { config, pkgs, ... }:
 
 let
+  # Must track the HA release in nixpkgs: 1.17.x is the first series built
+  # against bleak 3 / bleak-retry-connector 4, which HA 2026.11 ships.
   tuiss2ha = pkgs.buildHomeAssistantComponent rec {
     owner = "pink88";
     domain = "tuiss2ha";
-    version = "1.6.0";
+    version = "1.17.2";
 
     src = pkgs.fetchFromGitHub {
       owner = owner;
       repo = "Tuiss2HA";
       rev = version;
-      sha256 = "sha256-xRjJVNhIDX8rQvTsY7t/bx5e7uR0d8B9LrtIMLeN494=";
+      sha256 = "sha256-mw1IqflypJYvcHbvShX45Prv5O+vgQoxRaYosFNsurI=";
     };
 
     # Use the exact Python package set home-assistant is built with, so the
@@ -26,7 +28,9 @@ in
 {
   services.home-assistant = {
     enable = true;
-    openFirewall = true;
+    # 26.11 replaced `openFirewall` with `openFirewallForComponents`, which no
+    # longer covers the UI port (it is not knowable at eval time). The firewall
+    # is off on hl anyway; see modules/nixos/networking.nix.
     # Receives HA's own Python package set.
     extraPackages = ps: with ps; [
       aionut
@@ -90,6 +94,9 @@ in
       # Trusting 127.0.0.1 also makes login rate limiting and ip_ban see real
       # client IPs instead of the proxy's.
       http = {
+        # 26.11 no longer pins this in the module (it cannot be derived at
+        # eval time), so state it here: the Serve route below reads it back.
+        server_port = 8123;
         use_x_forwarded_for = true;
         trusted_proxies = [ "127.0.0.1/32" ];
       };

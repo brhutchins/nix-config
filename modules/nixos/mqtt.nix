@@ -62,7 +62,7 @@ in
     enable = true;
     settings = {
       # `settings.homeassistant.enabled` is preset from
-      # `services.home-assistant.enable` by the module on 26.05.
+      # `services.home-assistant.enable` by the module (still on 26.11).
       frontend = {
         port = 8080;
       };

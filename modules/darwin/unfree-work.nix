@@ -13,7 +13,8 @@
   ];
 
   nixpkgs.config.allowUnfreePredicate = let
-    whitelist = map lib.getName [
+    # nixvim 26.11 maps `lsp.servers.copilot` to this package.
+    whitelist = [ "copilot-language-server" ] ++ map lib.getName [
       pkgs.claude-code
       pkgs.code-cursor
       pkgs.vimPlugins.vim-choosewin
