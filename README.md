@@ -32,8 +32,15 @@ Then edit `~/.config/nix-config/private.toml` with your actual values.
 Build and switch with `--impure` so Nix can read the private file:
 
 ```sh
-darwin-rebuild switch --flake .#MacMini --impure
+sudo darwin-rebuild switch --flake .#MacMini --impure
 ```
+
+`switch`/`activate` must run as root. Once elevated, `darwin-rebuild` resets
+`HOME` to root's home, so the private file is located via `SUDO_USER` (the
+invoking user's home) rather than `$HOME`. That means
+`sudo --preserve-env=HOME` does **not** help and is not needed. If the file
+lives somewhere else, point at it explicitly with
+`sudo --preserve-env=NIX_CONFIG_PRIVATE NIX_CONFIG_PRIVATE=/abs/path/private.toml ...`.
 
 ## Hosts
 
@@ -381,6 +388,11 @@ From this directory:
 # Build / switch a host (run on the target machine).
 # Private values (name, email, etc.) are loaded at eval time from
 # ~/.config/nix-config/private.toml and require --impure.
+# `switch` requires root; the file is found via SUDO_USER (the invoking
+# user's home), because darwin-rebuild resets HOME to root's home. Do not
+# bother with --preserve-env=HOME. Use NIX_CONFIG_PRIVATE=/abs/path to
+# override the location:
+#   sudo --preserve-env=NIX_CONFIG_PRIVATE ... darwin-rebuild switch ...
 sudo darwin-rebuild switch --flake .#MacMini --impure
 sudo darwin-rebuild switch --flake .#MBA --impure
 sudo darwin-rebuild switch --flake .#PLN --impure

@@ -1,6 +1,9 @@
 # Copy this file to ~/.config/nix-config/private.toml and fill in your actual values.
 # ~/.config/nix-config/ is outside the repo, so it's never part of the flake source.
-# Build with: darwin-rebuild switch --flake .#HOST --impure
+# Build with: sudo darwin-rebuild switch --flake .#HOST --impure
+# (darwin-rebuild resets HOME to root's home once elevated, so the file is
+#  found under the invoking user's home via SUDO_USER. Set NIX_CONFIG_PRIVATE
+#  to an absolute path to override.)
 username = "user"
 
 [email]

@@ -2,20 +2,57 @@ let
   # Private values loaded from TOML at eval time (requires --impure).
   # File lives outside the repo (in ~/.config/nix-config/) so it's
   # never part of the flake source.
-  homeDir     = builtins.getEnv "HOME";
-  configDir   = homeDir + "/.config/nix-config";
-  privateFile = configDir + "/private.toml";
-  private = if builtins.pathExists privateFile
-            then fromTOML (builtins.readFile privateFile)
-            else throw ''
-              Private config not found at ~/.config/nix-config/private.toml.
+  #
+  # Locating it is harder than `$HOME/.config/...` because `darwin-rebuild
+  # switch|activate` now refuses to run without root and, once elevated,
+  # rewrites HOME to root's home itself:
+  #
+  #   if [[ $(id -u) -eq 0 ]]; then HOME=~root; fi
+  #
+  # That is inside the darwin-rebuild script, so `sudo --preserve-env=HOME`
+  # cannot defeat it and `builtins.getEnv "HOME"` resolves to
+  # /private/var/root. Resolve the *invoking* user's home instead: sudo always
+  # exports SUDO_USER, which survives the HOME reset. Try the conventional
+  # macOS and NixOS layouts. NIX_CONFIG_PRIVATE overrides everything (also
+  # handy for testing and for homes outside /Users or /home).
+  env = builtins.getEnv;
+  invokingUser = env "SUDO_USER";
+  privateCandidates =
+    (if env "NIX_CONFIG_PRIVATE" == "" then [ ] else [ (env "NIX_CONFIG_PRIVATE") ])
+    ++ (if invokingUser == "" then [ ] else [
+      "/Users/${invokingUser}/.config/nix-config/private.toml"
+      "/home/${invokingUser}/.config/nix-config/private.toml"
+    ])
+    ++ [ "${env "HOME"}/.config/nix-config/private.toml" ];
+  # First existing candidate wins. Deliberately not `builtins.filter`:
+  # that stats every candidate, so one unreadable directory (e.g. a
+  # non-existent /home under a sandbox) would abort even after a hit.
+  firstExisting = candidates:
+    if candidates == [ ] then null
+    else if builtins.pathExists (builtins.head candidates)
+    then builtins.head candidates
+    else firstExisting (builtins.tail candidates);
+  privateFile = firstExisting privateCandidates;
+  private =
+    if privateFile != null
+    then fromTOML (builtins.readFile privateFile)
+    else throw ''
+      Private config not found. Looked for:
+        ${builtins.concatStringsSep "\n  " privateCandidates}
 
-              Copy the template to get started:
-                cp ${toString ./private.toml.example} ~/.config/nix-config/private.toml
+      If you run `sudo darwin-rebuild`, the file must live in the invoking
+      user's home (e.g. /Users/barnaby/.config/nix-config/private.toml);
+      darwin-rebuild resets HOME to root's home once it is root, so $HOME is
+      not consulted first. Set NIX_CONFIG_PRIVATE=/abs/path/private.toml to
+      point at another location.
 
-              Then run with --impure:
-                darwin-rebuild switch --flake .#HOST --impure
-            '';
+      Copy the template to get started:
+        mkdir -p ~/.config/nix-config
+        cp ${toString ./private.toml.example} ~/.config/nix-config/private.toml
+
+      Then run with --impure:
+        sudo darwin-rebuild switch --flake .#HOST --impure
+    '';
 
   # Safely drill into the private attrset using or-default at each level.
   git        = private.git or {};
