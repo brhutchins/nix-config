@@ -8,10 +8,12 @@
   users.users.${username} = {
     isNormalUser = true;
     extraGroups = [ "wheel" ];
-    packages = with pkgs; [
-      neovim
-    ];
     shell = pkgs.zsh;
+    # Do not add `neovim` to `packages` here. With
+    # `home-manager.useUserPackages`, Home Manager installs its wrapped nvim
+    # into the same per-user profile (/etc/profiles/per-user/<name>). A plain
+    # neovim here wins the `bin/nvim` collision, so the managed init.lua runs
+    # without the wrapper's plugin packpath (E185: Cannot find colorscheme).
   };
 
   programs.zsh.enable = true;

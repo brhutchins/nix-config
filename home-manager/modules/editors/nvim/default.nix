@@ -49,10 +49,6 @@ in
         oceanic_next_terminal_italic = 1;
       };
 
-      colorschemes.oxocarbon = {
-        enable = true;
-      };
-
       opts = {
         # General options
         expandtab = true;
