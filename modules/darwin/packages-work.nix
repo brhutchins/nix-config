@@ -12,7 +12,6 @@ in {
     ])
     pkgs.code-cursor
     pkgs.unstable.cursor-cli
-    pkgs.llama-cpp
     pkgs.unstable.opencode
     pkgs.mcporter
     pkgs.nh
