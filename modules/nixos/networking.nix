@@ -29,7 +29,22 @@
     options = [ "x-systemd.automount" "noauto" "nfsvers=4.2" ];
   };
 
-  services.tailscale.enable = true;
+  # `hl` is a gateway on the tailnet: it advertises the home LAN as a subnet
+  # route and itself as an exit node.
+  services.tailscale = {
+    enable = true;
+    # Enables IPv4/IPv6 forwarding (net.ipv4.conf.all.forwarding) for routing.
+    useRoutingFeatures = "server";
+    # Re-applied at boot by the module's `tailscaled-set.service` as
+    # `tailscale set` (idempotent, no re-authentication). Advertised routes and
+    # the exit node still need approval in the admin console, or `autoApprovers`
+    # in the tailnet policy.
+    extraSetFlags = [
+      "--advertise-routes=192.168.86.0/24"
+      "--advertise-exit-node"
+    ];
+  };
+
   systemd.services.tailscale-autoconnect = {
     description = "Automatic connection to Tailscale";
 
@@ -61,8 +76,15 @@
         done
 
         # No stored credentials: registering a new node is a manual step, so
-        # fail visibly instead of looking for a key. Run `sudo tailscale up`
-        # interactively and approve the login in a browser.
+        # fail visibly instead of looking for a key. Run interactively and
+        # approve the login in a browser:
+        #
+        #   sudo tailscale up --advertise-routes=192.168.86.0/24 \
+        #     --advertise-exit-node
+        #
+        # The flags must be passed here too: `tailscaled-set` only re-applies
+        # extraSetFlags once the node is Running, so on a fresh login without
+        # them the LAN route and exit node would not be advertised at all.
         case "$status" in
           NeedsLogin|NoState)
             echo "tailscale needs login (state: $status); run 'sudo tailscale up' manually" >&2

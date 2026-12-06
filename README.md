@@ -170,6 +170,84 @@ over the self-signed pair. Mounting `tailscale cert` output (or a certbot live
 directory, plus its `archive` for the symlinks) there makes the LAN port serve a
 valid certificate too.
 
+### Exit node (hl)
+
+`hl` is also a tailnet *gateway*, so devices abroad can (a) reach the home LAN
+and (b) send their internet traffic out through the NL connection:
+
+| Requirement                     | Tailscale feature | Advertised on `hl`            |
+| ------------------------------- | ----------------- | ----------------------------- |
+| Reach `192.168.86.0/24`         | subnet router     | `--advertise-routes=...`      |
+| Route internet traffic via NL   | exit node         | `--advertise-exit-node`       |
+
+`modules/nixos/networking.nix` sets `services.tailscale.useRoutingFeatures =
+"server"` (which makes NixOS enable IPv4/IPv6 forwarding) and passes both flags
+through `services.tailscale.extraSetFlags`; the module's
+`tailscaled-set.service` re-applies them at boot with `tailscale set`. No
+custom unit is involved.
+
+Advertised routes and the exit node stay **inert until approved**: the device
+advertises, the tailnet policy decides. Approval is either a click in the admin
+console (Machines → `hl` → *Edit route settings* / *Edit exit node*) or the
+declarative equivalent below.
+
+**Tailnet policy** (admin console → Access controls; `autogroup:owner` avoids
+putting an email address in this public repo). Access is restricted to the
+owner, and the first grant preserves today's behaviour — a tailnet with no
+policy file is allow-all, and saving any policy with `grants` switches it to
+**deny by default**, which would otherwise cut off the Serve routes above and
+plain tailnet access:
+
+```jsonc
+{
+  "grants": [
+    // Owner -> own devices: Serve routes (443/844x), SSH, tailnet IPs.
+    { "src": ["autogroup:owner"], "dst": ["autogroup:member"], "ip": ["*"] },
+    // The home LAN, through hl's subnet route.
+    { "src": ["autogroup:owner"], "dst": ["hl"], "ip": ["192.168.86.0/24"] },
+    // Internet egress through hl's exit node.
+    { "src": ["autogroup:owner"], "dst": ["autogroup:internet"], "ip": ["*"] }
+  ],
+  "autoApprovers": {
+    "routes": { "192.168.86.0/24": ["autogroup:owner"] },
+    "exitNode": ["autogroup:owner"]
+  }
+}
+```
+
+**Client side** (opt-in per device, nothing is pinned in this repo):
+
+```sh
+# macOS/Linux CLI: use hl as exit node, keep the local Wi-Fi LAN reachable
+tailscale set --exit-node=hl --exit-node-allow-lan-access
+tailscale set --exit-node=                      # back to normal routing
+```
+
+The Tailscale macOS app and the iOS/Android apps use the same setting (*Exit
+nodes* in the menu). nix-darwin's `services.tailscale` only exposes `package`
+and `overrideLocalDns`, so there is no declarative knob for it.
+
+**Checks and gotchas**
+
+```sh
+# on hl
+sysctl net.ipv4.conf.all.forwarding net.ipv6.conf.all.forwarding   # 1
+sudo tailscale debug prefs | jq '.AdvertiseRoutes, .AdvertiseExitNode'
+```
+
+- A fresh login must pass the flags too: `sudo tailscale up
+  --advertise-routes=192.168.86.0/24 --advertise-exit-node`. `tailscaled-set`
+  runs `tailscale set` once at boot, which is a no-op while the node is
+  `NeedsLogin`.
+- Exit-node throughput is bounded by `hl`'s CPU and the WireGuard MTU (~1280),
+  not by the Ziggo uplink (~1.28 Gbit/s up).
+- mDNS/Avahi names (`.local`) don't cross the tailnet: use IPs or MagicDNS
+  names for LAN hosts.
+- `/mnt/nas` (NFS) is latency-sensitive and slow over WAN; use SSH/SFTP for
+  bulk transfers.
+- An exit node is all-or-nothing per device — there is no per-app split
+  tunnelling.
+
 ## Atuin sync + AI
 
 Private values live under `[atuin]` in `~/.config/nix-config/private.toml`.
@@ -477,7 +555,7 @@ nix-config/
 │   │   ├── server/default.nix  # Profile aggregator (all hl concerns)
 │   │   ├── common.nix          # User, packages, nix settings, locale, SSH
 │   │   ├── hardware.nix        # Bluetooth, Intel graphics/VAAPI
-│   │   ├── networking.nix      # NetworkManager, Avahi, Tailscale, NFS, firewall
+│   │   ├── networking.nix      # NetworkManager, Avahi, Tailscale (subnet router + exit node), NFS, firewall
 │   │   ├── home-assistant.nix  # HA + custom Tuiss2HA component + ESPHome
 │   │   ├── mqtt.nix            # Mosquitto, Zigbee2MQTT, Matter server
 │   │   ├── media.nix           # go2rtc, Frigate/Podman, Jellyfin, Deluge, Homebridge
