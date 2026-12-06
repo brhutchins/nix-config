@@ -105,6 +105,19 @@ let
   piPkg = inputs.pi-nix.packages.${pkgs.stdenv.hostPlatform.system}.pi;
   nonoPkg = pkgs.unstable.nono;
 
+  # Credential routes normally resolve from the system keystore (macOS Keychain
+  # / Linux Secret Service) under the service name "nono". Headless Linux hosts
+  # have no Secret Service, so `sandbox.credentialDir` points them at one file
+  # per account instead (e.g. sops-nix's `/run/secrets/pi`). nono accepts
+  # `file://` URIs in `credential_key` and reads them supervisor-side, outside
+  # the sandbox, so the agent still only sees the phantom token.
+  credRef =
+    account:
+    if cfg.sandbox.credentialDir == null then
+      account
+    else
+      "file://${cfg.sandbox.credentialDir}/${account}";
+
   # Generated to ~/.config/nono/profiles/pi.json. Extends nono's built-in
   # `default` (which already denies keychains, ~/.ssh, cloud creds, ...) with
   # what Pi needs on this machine. ad-hoc grants live in the user-owned
@@ -182,7 +195,11 @@ let
     # phantom credential cannot cover oMLX: `custom_credentials.upstream` must
     # be HTTPS, and oMLX serves plain HTTP on loopback. The value is readable by
     # the agent, so restrict this to keys that guard loopback-only services.
-    env_credentials = {
+    #
+    # macOS only: oMLX is a Mac-local server, and `env_credentials` accepts only
+    # bare keystore accounts / op://, apple-password:// and env:// references
+    # (no `file://`), so there is nothing to point at on a Linux host.
+    env_credentials = lib.optionalAttrs pkgs.stdenv.hostPlatform.isDarwin {
       OMLX_API_KEY = "OMLX_API_KEY";
     };
     # Plannotator's review server binds a localhost port, and nono blocks
@@ -231,21 +248,21 @@ let
       custom_credentials = {
         opencode_go = {
           upstream = "https://opencode.ai/zen/go/v1";
-          credential_key = "OPENCODE_API_KEY";
+          credential_key = credRef "OPENCODE_API_KEY";
           env_var = "OPENCODE_API_KEY";
           inject_header = "Authorization";
           credential_format = "Bearer {}";
         };
         neuralwatt = {
           upstream = "https://api.neuralwatt.com/v1";
-          credential_key = "NEURALWATT_API_KEY";
+          credential_key = credRef "NEURALWATT_API_KEY";
           env_var = "NEURALWATT_API_KEY";
           inject_header = "Authorization";
           credential_format = "Bearer {}";
         };
         deepseek = {
           upstream = "https://api.deepseek.com";
-          credential_key = "DEEPSEEK_API_KEY";
+          credential_key = credRef "DEEPSEEK_API_KEY";
           env_var = "DEEPSEEK_API_KEY";
           inject_header = "Authorization";
           credential_format = "Bearer {}";
@@ -259,7 +276,7 @@ let
         # directory remain denied).
         github_api = {
           upstream = "https://api.github.com";
-          credential_key = "GH_TOKEN";
+          credential_key = credRef "GH_TOKEN";
           env_var = "GH_TOKEN";
           inject_header = "Authorization";
           credential_format = "Bearer {}";
@@ -363,6 +380,23 @@ in
         '';
       };
 
+      credentialDir = lib.mkOption {
+        type = lib.types.nullOr lib.types.str;
+        default = null;
+        example = "$HOME/.config/nono/secrets";
+        description = ''
+          Directory holding one file per credential account (`GH_TOKEN`,
+          `OPENCODE_API_KEY`, ...), used instead of the system keystore. Set on
+          hosts without a keystore — Linux Secret Service on a headless server,
+          for example — and put the files there yourself: nono accepts
+          `file://` references in `credential_key` and reads them at runtime
+          from its supervisor process, so they never need to be managed by Nix,
+          sops or git. Files must be readable by the user running Pi (nono
+          reads them outside the sandbox, so the agent cannot). When the path
+          is inside the home directory, activation creates it (mode 0700).
+        '';
+      };
+
       openPorts = lib.mkOption {
         type = lib.types.listOf lib.types.port;
         default = [ ];
@@ -395,7 +429,9 @@ in
           Route `https://api.github.com` through a read-only GitHub token so
           `gh` can read pull requests, issues and checks inside the sandbox.
           Store a fine-grained read-only PAT as `GH_TOKEN` in the `nono`
-          keychain (`security add-generic-password -U -s nono -a GH_TOKEN -w`);
+          keychain (`security add-generic-password -U -s nono -a GH_TOKEN -w`),
+          or as the file `<credentialDir>/GH_TOKEN` when
+          `sandbox.credentialDir` is set;
           the real token never enters the sandbox, and `gh` is pointed at a
           sandbox-private `GH_CONFIG_DIR`. Does not grant git push,
           `gh pr checkout`, or gh extensions (git credentials and the gh data
@@ -436,6 +472,22 @@ in
           if [ ! -f "$profiles/pi-local.json" ]; then
             printf '%s\n' '{ "extends": "pi", "meta": { "name": "pi-local" } }' > "$profiles/pi-local.json"
           fi
+        '');
+
+    # Credential files live outside the Nix store: nono reads them at runtime,
+    # so they are user-managed plain files (no sops ciphertext in git, no
+    # plaintext in /nix/store). Only the directory is created here, and only
+    # when `credentialDir` is inside the home directory — a system path like
+    # /run/secrets/pi belongs to whoever renders it (sops-nix, tmpfiles, ...).
+    home.activation.piCredentialDir =
+      lib.mkIf (
+        cfg.sandbox.enable
+        && cfg.sandbox.credentialDir != null
+        && lib.hasPrefix (config.home.homeDirectory + "/") cfg.sandbox.credentialDir
+      )
+        (lib.hm.dag.entryAfter [ "writeBoundary" ] ''
+          run mkdir -p ${lib.escapeShellArg cfg.sandbox.credentialDir}
+          run chmod 700 ${lib.escapeShellArg cfg.sandbox.credentialDir}
         '');
 
     # ketch CLI env; the MCP entry below gets the same values.

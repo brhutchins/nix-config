@@ -102,6 +102,40 @@ rebuilding: sops-nix fails activation on a missing key.
 - Passwords cross the LAN in cleartext on port 1883. Add a TLS listener if that
   matters to you.
 
+### Pi coding agent credentials
+
+`pi` on `hl` runs under nono, whose phantom-credential routes normally resolve
+provider keys from the system keystore (macOS Keychain / Linux Secret Service,
+service `nono`). A headless host has no Secret Service, so
+`home-manager/machines/nixos-hl.nix` sets
+`local.tools.pi.sandbox.credentialDir = ~/.config/nono/secrets` and the routes
+read one plain file per account (`file://` references) instead.
+
+These files are **not** managed by Nix, sops or git: nono's credential proxy
+reads them at runtime, supervisor-side, so they are never needed at build time
+and no ciphertext has to be committed. The directory is created by Home Manager
+activation (mode `0700`); create the files by hand, `0600`:
+
+| File in `~/.config/nono/secrets/` | Route                       | Notes |
+| --------------------------------- | --------------------------- | ----- |
+| `GH_TOKEN`                        | `github_api` (`githubRead`) | Fine-grained, read-only PAT. |
+| `OPENCODE_API_KEY`                | `opencode_go`               | |
+| `NEURALWATT_API_KEY`              | `neuralwatt`                | |
+| `DEEPSEEK_API_KEY`                | `deepseek`                  | |
+
+```sh
+install -d -m 700 ~/.config/nono/secrets
+install -m 600 /dev/null ~/.config/nono/secrets/GH_TOKEN
+printf '%s' "$PAT" > ~/.config/nono/secrets/GH_TOKEN
+```
+
+A missing file just disables that route (nono warns "Credential not found" and
+denies requests for it). Because the proxy reads them outside the sandbox and
+the profile grants no access to that directory, the sandboxed agent cannot read
+them — it only ever sees a per-session phantom token. Keys you also keep in
+`~/.pi/agent/auth.json` keep working unsandboxed; the routes only matter for
+calls made from inside the sandbox.
+
 ## Tailnet-only web access (hl)
 
 | Tailnet URL                             | Service              | Loopback target                    |
@@ -150,6 +184,10 @@ its own endpoints:
 | `[atuin.ai.server] models` | server       | Advertised models; without a non-empty list the AI bridge stays undeployed. |
 | `[atuin.ai.server] key`  | server         | Optional `AUTH_TOKEN` the bridge requires from clients.               |
 | `[atuin.ai.server] inferenceKey` | server | Optional token the bridge sends to the inference backend.            |
+
+`hl` is history + sync only: it sets `local.tools.atuin.enable = true` but has
+no `[atuin.ai.client]` block, so the Atuin AI settings stay off there. Its
+`private.toml` only needs `[atuin.sync].address`.
 
 ## Web search (SearXNG + DeGoog + ketch)
 
