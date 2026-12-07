@@ -20,6 +20,9 @@ in
         boot.loader.systemd-boot.enable = true;
         boot.loader.efi.canTouchEfiVariables = true;
 
+        zramSwap.enable = true;
+        swapDevices = [ { device = "/var/lib/swapfile"; size = 8 * 1024; } ];
+
         networking.hostName = "hl";
 
         system.configurationRevision = self.rev or null;
