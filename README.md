@@ -89,6 +89,14 @@ user in `mqtt.nix` and `sops.nix`, bump the `nix-secrets` input
 (`nix flake update nix-secrets`), and rebuild. Create the secrets before
 rebuilding: sops-nix fails activation on a missing key.
 
+Rotate the `<user>_password` and `<user>_hashed_password` keys **together**, in
+one session, from one `$pw` value: they are independent keys, so updating only
+one leaves the client presenting a password the broker does not accept
+(`CONNACK 5`, "not authorised"). The rebuild then propagates the change by
+itself — `sops.nix` sets `restartUnits` so the broker is restarted (it rebuilds
+its password file from the hash only at start) and the env-template clients
+(Frigate, Zigbee2MQTT) are recreated with the new value.
+
 - **Frigate:** in `frigate.config.yaml`, set `mqtt: user: frigate` and
   `password: "{FRIGATE_MQTT_PASSWORD}"`. Frigate substitutes the value from the
   container environment (`frigate.env`).

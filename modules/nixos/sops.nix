@@ -20,13 +20,32 @@
       # MQTT: broker hashes (read by mqtt.nix) and client passwords (read by
       # the env templates below). Home Assistant and Itho plaintext passwords
       # are only needed in their UIs, so they are not declared here.
-      "mosquitto/root_hashed_password" = { };
-      "mosquitto/zigbee2mqtt_hashed_password" = { };
+      #
+      # `restartUnits` on a rotated hash is not cosmetic: mosquitto materialises
+      # <dataDir>/passwd-0 from these credentials in preStart only, so without a
+      # restart the broker keeps validating against the *old* hash while a
+      # re-rendered client env file presents the new password — the client then
+      # gets CONNACK 5 ("not authorised") even though both sides come from the
+      # same sops file. Rotating a user therefore rotates the hash *and* the
+      # client password here, restarts the broker, and lets the template's own
+      # restartUnits recreate the client.
+      "mosquitto/root_hashed_password" = {
+        restartUnits = [ "mosquitto.service" ];
+      };
+      "mosquitto/zigbee2mqtt_hashed_password" = {
+        restartUnits = [ "mosquitto.service" ];
+      };
       "mosquitto/zigbee2mqtt_password" = { };
-      "mosquitto/frigate_hashed_password" = { };
+      "mosquitto/frigate_hashed_password" = {
+        restartUnits = [ "mosquitto.service" ];
+      };
       "mosquitto/frigate_password" = { };
-      "mosquitto/homeassistant_hashed_password" = { };
-      "mosquitto/itho_hashed_password" = { };
+      "mosquitto/homeassistant_hashed_password" = {
+        restartUnits = [ "mosquitto.service" ];
+      };
+      "mosquitto/itho_hashed_password" = {
+        restartUnits = [ "mosquitto.service" ];
+      };
       # Camera RTSP credentials are consumed through the go2rtc template below.
       "go2rtc/front_entrance_pin" = { };
       "go2rtc/hallway_pin" = { };
@@ -41,14 +60,21 @@
     # Environment files for clients that take MQTT credentials from the env.
     # Zigbee2MQTT: ZIGBEE2MQTT_CONFIG_MQTT_PASSWORD (see mqtt.nix).
     # Frigate: referenced as {FRIGATE_MQTT_PASSWORD} in its config (see README).
+    # `restartUnits`: the rendered file is rewritten at activation, but a
+    # running container/process only picks the new value up when it is
+    # recreated. Without this a rotation silently leaves the client on the old
+    # password while the broker already expects the new one.
     templates."zigbee2mqtt.env" = {
       mode = "0400";
+      restartUnits = [ "zigbee2mqtt.service" ];
       content = ''
         ZIGBEE2MQTT_CONFIG_MQTT_PASSWORD=${config.sops.placeholder."mosquitto/zigbee2mqtt_password"}
       '';
     };
     templates."frigate.env" = {
       mode = "0400";
+      # Recreates the container (podman run --replace) with the new --env-file.
+      restartUnits = [ "podman-frigate.service" ];
       content = ''
         FRIGATE_MQTT_PASSWORD=${config.sops.placeholder."mosquitto/frigate_password"}
       '';
@@ -58,6 +84,7 @@
     # contain URL-reserved characters (see README, "Server secrets").
     templates."go2rtc.yaml" = {
       mode = "0600";
+      restartUnits = [ "go2rtc.service" ];
       content = ''
         homekit:
           front_entrance:
