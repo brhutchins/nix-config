@@ -35,36 +35,50 @@
     # /etc/bashrc return before it clobbers PATH. Done in postPatch with a
     # file guard so it is a no-op on the pre-18.22 releases that have no e2e
     # tests (e.g. the 18.21.0 in the current lock).
-    atuin = prev.atuin.overrideAttrs (old: {
-      postPatch = (old.postPatch or "") + ''
-        if [ -f crates/atuin/tests/common/mod.rs ]; then
-          substituteInPlace crates/atuin/tests/common/mod.rs \
-            --replace-warn \
-              '("ATUIN_DAEMON__SOCKET_PATH".into(), self.socket().display().to_string()),' \
-              '("ATUIN_DAEMON__SOCKET_PATH".into(), self.socket().display().to_string()),
-            ("NOSYSBASHRC".into(), "1".into()),'
-        fi
-      '';
-      # 18.24.2's e2e_ai_sessions suite is not hermetic for pi: pi records no
-      # live session, so atuin treats *any* pi process on the machine as a
-      # possible writer of a session whose transcript changed in the last two
-      # minutes (harnesstools/sync/liveness.rs: `RECENT` + `agent_running`).
-      # The e2e transcripts are written moments before the test resumes them,
-      # so with a pi session open on the build host (e.g. a darwin-rebuild
-      # started from pi) `atuin threads resume` refuses with "Pi is running
-      # this session here" and three tests fail:
-      #
-      #   a_copy_behind_another_machine_catches_up_as_it_resumes
-      #   a_diverged_copy_resumes_only_as_chosen
-      #   a_session_gone_on_with_elsewhere_catches_up_where_it_came_from
-      #
-      # (all three only for their `Agent::Pi` case). libtest's --skip is a
-      # plain substring, so it cannot name a test *and* its agent: skipping the
-      # pi parameterisation also drops pi's capture/restore/fork cases, which
-      # do pass. Those catch-up/switch flows still run for Claude, Codex and
-      # opencode.
-      checkFlags = (old.checkFlags or [ ]) ++ [ "--skip=Agent__Pi" ];
-    });
+    #
+    # Both reasons to patch atuin are about *building it from source on this
+    # host*: a Darwin-only test environment (above) and a live pi session on
+    # the build host (below). Patching changes the derivation's hash, and a
+    # patched derivation is never substitutable — so every host that imports
+    # this overlay, `hl` included, has to compile atuin's ~780-crate workspace
+    # and its release-mode test build locally. On `hl` (no swap, Frigate,
+    # Jellyfin and Home Assistant resident) that compile is what the kernel
+    # OOM-killed. Gate the patch on Darwin so Linux hosts keep nixpkgs'
+    # unmodified derivation, which Hydra builds and cache.nixos.org serves.
+    atuin =
+      if final.stdenv.hostPlatform.isDarwin then
+        prev.atuin.overrideAttrs (old: {
+          postPatch = (old.postPatch or "") + ''
+            if [ -f crates/atuin/tests/common/mod.rs ]; then
+              substituteInPlace crates/atuin/tests/common/mod.rs \
+                --replace-warn \
+                  '("ATUIN_DAEMON__SOCKET_PATH".into(), self.socket().display().to_string()),' \
+                  '("ATUIN_DAEMON__SOCKET_PATH".into(), self.socket().display().to_string()),
+                ("NOSYSBASHRC".into(), "1".into()),'
+            fi
+          '';
+          # 18.24.2's e2e_ai_sessions suite is not hermetic for pi: pi records no
+          # live session, so atuin treats *any* pi process on the machine as a
+          # possible writer of a session whose transcript changed in the last two
+          # minutes (harnesstools/sync/liveness.rs: `RECENT` + `agent_running`).
+          # The e2e transcripts are written moments before the test resumes them,
+          # so with a pi session open on the build host (e.g. a darwin-rebuild
+          # started from pi) `atuin threads resume` refuses with "Pi is running
+          # this session here" and three tests fail:
+          #
+          #   a_copy_behind_another_machine_catches_up_as_it_resumes
+          #   a_diverged_copy_resumes_only_as_chosen
+          #   a_session_gone_on_with_elsewhere_catches_up_where_it_came_from
+          #
+          # (all three only for their `Agent::Pi` case). libtest's --skip is a
+          # plain substring, so it cannot name a test *and* its agent: skipping the
+          # pi parameterisation also drops pi's capture/restore/fork cases, which
+          # do pass. Those catch-up/switch flows still run for Claude, Codex and
+          # opencode.
+          checkFlags = (old.checkFlags or [ ]) ++ [ "--skip=Agent__Pi" ];
+        })
+      else
+        prev.atuin;
 
     # nixpkgs ships curl-impersonate 2.1.1, which lacks the chrome136/chrome142
     # profiles. `curl_cffi` 0.16.0 (used by pkgs.unstable.searxng) resolves its
