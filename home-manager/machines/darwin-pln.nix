@@ -29,6 +29,16 @@
         searxngUrl = "http://127.0.0.1:9443";
         # DeGoog is disabled on PLN; leave degoogUrl unset so ketch's
         # `auto` backend does not probe a dead instance.
+        sandbox = {
+          enable = true;
+          # Work uses Copilot/OpenAI/Anthropic instead of the personal
+          # providers; store each key in the `nono` keychain as
+          # COPILOT_GITHUB_TOKEN / OPENAI_API_KEY / ANTHROPIC_API_KEY.
+          credentials = [ "copilot" "openai" "anthropic" ];
+          # Work hosts grant the work repos directory on top of the launch
+          # cwd (the wrapper passes --allow-cwd; workdir is read-write).
+          allowPaths = [ "$HOME/Hubs" ];
+        };
       };
     };
   };

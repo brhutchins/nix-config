@@ -21,8 +21,8 @@
         enable = true;
         searxngUrl = "https://macmini.tail09722.ts.net/searxng";
         degoogUrl = "https://macmini.tail09722.ts.net/degoog";
-        # Kernel-enforced sandbox for the agent process (personal hosts only).
-        # PLN stays unsandboxed; see tools/pi/default.nix.
+        # Kernel-enforced sandbox for the agent process. Personal hosts get
+        # cwd only; PLN (work) adds ~/Hubs — see darwin-pln.nix.
         sandbox = {
           enable = true;
           # Read-only GitHub API via a fine-grained PAT stored as GH_TOKEN in

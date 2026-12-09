@@ -118,6 +118,83 @@ let
     else
       "file://${cfg.sandbox.credentialDir}/${account}";
 
+  # Named phantom-credential routes for `custom_credentials`. Each route
+  # defines the HTTPS upstream nono's L7 proxy matches, the credential
+  # account (keychain service `nono`, or a `credentialDir` file via credRef),
+  # and how the real credential is presented upstream. Hosts pick a subset
+  # via `sandbox.credentials`; the nono-auth extension and the pi-auth skill
+  # derive their provider mapping from the enabled routes, so nothing else
+  # needs to know which providers a host uses.
+  credentialRoutes = {
+    opencode_go = {
+      upstream = "https://opencode.ai/zen/go/v1";
+      account = "OPENCODE_API_KEY";
+      inject_header = "Authorization";
+      credential_format = "Bearer {}";
+    };
+    neuralwatt = {
+      upstream = "https://api.neuralwatt.com/v1";
+      account = "NEURALWATT_API_KEY";
+      inject_header = "Authorization";
+      credential_format = "Bearer {}";
+    };
+    deepseek = {
+      upstream = "https://api.deepseek.com";
+      account = "DEEPSEEK_API_KEY";
+      inject_header = "Authorization";
+      credential_format = "Bearer {}";
+    };
+    # Read-only GitHub API for gh; selected by `sandbox.githubRead`.
+    github_api = {
+      upstream = "https://api.github.com";
+      account = "GH_TOKEN";
+      inject_header = "Authorization";
+      credential_format = "Bearer {}";
+    };
+    # Anthropic API key, presented raw in `x-api-key` (the Anthropic SDK's
+    # header); a bare `"{}"` credential_format passes nono's placeholder
+    # validation.
+    anthropic = {
+      upstream = "https://api.anthropic.com";
+      account = "ANTHROPIC_API_KEY";
+      inject_header = "x-api-key";
+      credential_format = "{}";
+    };
+    # OpenAI API key. Pi's base URL is https://api.openai.com/v1; the route
+    # matches on the host prefix.
+    openai = {
+      upstream = "https://api.openai.com";
+      account = "OPENAI_API_KEY";
+      inject_header = "Authorization";
+      credential_format = "Bearer {}";
+    };
+    # GitHub Copilot via COPILOT_GITHUB_TOKEN (PAT). Pi sends
+    # `Authorization: Bearer` for every Copilot model type, including the
+    # anthropic-messages ones. This only covers the PAT path: a `/login`
+    # OAuth credential refreshes and lives in auth.json, which a static
+    # route cannot phantom-wrap (the route then simply sits unused).
+    copilot = {
+      upstream = "https://api.individual.githubcopilot.com";
+      account = "COPILOT_GITHUB_TOKEN";
+      inject_header = "Authorization";
+      credential_format = "Bearer {}";
+    };
+  };
+
+  enabledCredentialRoutes =
+    cfg.sandbox.credentials ++ lib.optional cfg.sandbox.githubRead "github_api";
+
+  credentialRoute =
+    name:
+    let
+      r = credentialRoutes.${name};
+    in
+    {
+      inherit (r) upstream inject_header credential_format;
+      credential_key = credRef r.account;
+      env_var = r.account;
+    };
+
   # Generated to ~/.config/nono/profiles/pi.json. Extends nono's built-in
   # `default` (which already denies keychains, ~/.ssh, cloud creds, ...) with
   # what Pi needs on this machine. ad-hoc grants live in the user-owned
@@ -240,48 +317,8 @@ let
       # connect+bind on macOS (== `nono run --open-port`); `connect_port` is
       # Linux-only because Seatbelt cannot filter outbound by TCP port alone.
       open_port = cfg.sandbox.openPorts;
-      credentials = [
-        "opencode_go"
-        "neuralwatt"
-        "deepseek"
-      ] ++ lib.optional cfg.sandbox.githubRead "github_api";
-      custom_credentials = {
-        opencode_go = {
-          upstream = "https://opencode.ai/zen/go/v1";
-          credential_key = credRef "OPENCODE_API_KEY";
-          env_var = "OPENCODE_API_KEY";
-          inject_header = "Authorization";
-          credential_format = "Bearer {}";
-        };
-        neuralwatt = {
-          upstream = "https://api.neuralwatt.com/v1";
-          credential_key = credRef "NEURALWATT_API_KEY";
-          env_var = "NEURALWATT_API_KEY";
-          inject_header = "Authorization";
-          credential_format = "Bearer {}";
-        };
-        deepseek = {
-          upstream = "https://api.deepseek.com";
-          credential_key = credRef "DEEPSEEK_API_KEY";
-          env_var = "DEEPSEEK_API_KEY";
-          inject_header = "Authorization";
-          credential_format = "Bearer {}";
-        };
-      } // lib.optionalAttrs cfg.sandbox.githubRead {
-        # Read-only GitHub API access for `gh` (PRs, issues, checks). The real
-        # token stays in the `nono` keychain; gh only sees the per-session
-        # phantom in GH_TOKEN. Scope safety comes from the PAT itself: use a
-        # fine-grained read-only token. git push, `gh pr checkout` and gh
-        # extensions are still unavailable (git credentials and the gh data
-        # directory remain denied).
-        github_api = {
-          upstream = "https://api.github.com";
-          credential_key = credRef "GH_TOKEN";
-          env_var = "GH_TOKEN";
-          inject_header = "Authorization";
-          credential_format = "Bearer {}";
-        };
-      };
+      credentials = enabledCredentialRoutes;
+      custom_credentials = lib.genAttrs enabledCredentialRoutes credentialRoute;
     };
     rollback = {
       exclude_patterns = [
@@ -419,6 +456,22 @@ in
           Pass `--rollback` to nono: snapshot the working directory before the
           session and offer to restore changed/deleted files on exit. Set to
           false to skip the snapshot and the review prompt.
+        '';
+      };
+
+      credentials = lib.mkOption {
+        type = lib.types.listOf (lib.types.enum (builtins.attrNames credentialRoutes));
+        default = [ "opencode_go" "neuralwatt" "deepseek" ];
+        example = [ "copilot" "openai" "anthropic" ];
+        description = ''
+          Named phantom-credential routes enabled on this host (see
+          `credentialRoutes` in the module): the sandboxed Pi only sees a
+          per-session token per route, and nono injects the real credential
+          (keychain account, or `<credentialDir>` file) for requests to the
+          route's upstream. Store each account's key in the `nono` keychain
+          (`security add-generic-password -U -s nono -a <ACCOUNT> -w`), or as
+          `<credentialDir>/<ACCOUNT>` when `sandbox.credentialDir` is set.
+          `github_api` is managed by `sandbox.githubRead` instead.
         '';
       };
 
