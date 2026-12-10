@@ -7,7 +7,13 @@
 #
 # Recipients and creation rules for hl.yaml live in the nix-secrets repo's
 # .sops.yaml.
-{ config, inputs, lib, ... }: {
+{ config, inputs, lib, ... }:
+let
+  # evcc's keys only exist in hl.yaml once the module is actually switched on
+  # (see evcc.nix); declaring them while it is off would make activation fail on
+  # keys that were never created.
+  evcc = config.local.nixos.evcc.enable;
+in {
   imports = [ inputs.sops-nix.nixosModules.sops ];
 
   sops = {
@@ -53,6 +59,17 @@
       "rtsp/front_entrance_password" = { };
       "rtsp/hallway_user" = { };
       "rtsp/hallway_password" = { };
+    }
+    # evcc (see evcc.nix): broker hash plus the client password that the
+    # `evcc.env` template substitutes into its config, and the sponsorship token
+    # the Peblar driver is gated on (without it the loadpoint stays
+    # unavailable). Only declared when the module is enabled.
+    // lib.optionalAttrs evcc {
+      "mosquitto/evcc_hashed_password" = {
+        restartUnits = [ "mosquitto.service" ];
+      };
+      "mosquitto/evcc_password" = { };
+      "evcc/sponsortoken" = { };
     };
 
     # Rendered at activation time with placeholder substitution, so no secret
@@ -64,42 +81,57 @@
     # running container/process only picks the new value up when it is
     # recreated. Without this a rotation silently leaves the client on the old
     # password while the broker already expects the new one.
-    templates."zigbee2mqtt.env" = {
-      mode = "0400";
-      restartUnits = [ "zigbee2mqtt.service" ];
-      content = ''
-        ZIGBEE2MQTT_CONFIG_MQTT_PASSWORD=${config.sops.placeholder."mosquitto/zigbee2mqtt_password"}
-      '';
-    };
-    templates."frigate.env" = {
-      mode = "0400";
-      # Recreates the container (podman run --replace) with the new --env-file.
-      restartUnits = [ "podman-frigate.service" ];
-      content = ''
-        FRIGATE_MQTT_PASSWORD=${config.sops.placeholder."mosquitto/frigate_password"}
-      '';
-    };
-
-    # Camera credentials are substituted into URLs below, so they must not
-    # contain URL-reserved characters (see README, "Server secrets").
-    templates."go2rtc.yaml" = {
-      mode = "0600";
-      restartUnits = [ "go2rtc.service" ];
-      content = ''
-        homekit:
-          front_entrance:
-            pin: ${config.sops.placeholder."go2rtc/front_entrance_pin"}
-          hallway:
-            pin: ${config.sops.placeholder."go2rtc/hallway_pin"}
-        streams:
-          front_entrance: "rtsp://${config.sops.placeholder."rtsp/front_entrance_user"}:${config.sops.placeholder."rtsp/front_entrance_password"}@192.168.86.20:554/videoMain"
-          front_entrance_sub: "rtsp://${config.sops.placeholder."rtsp/front_entrance_user"}:${config.sops.placeholder."rtsp/front_entrance_password"}@192.168.86.20:554/videoSub"
-          # Keep the RTSP source the channel-based config used; the BCS
-          # HTTP->FLV bridge is the older fallback and needs ffmpeg plus a
-          # `#video=copy#audio=opus` fragment, so it is not the default here.
-          hallway: "rtsp://${config.sops.placeholder."rtsp/hallway_user"}:${config.sops.placeholder."rtsp/hallway_password"}@192.168.86.34/Preview_01_main"
-          hallway_sub: "rtsp://${config.sops.placeholder."rtsp/hallway_user"}:${config.sops.placeholder."rtsp/hallway_password"}@192.168.86.34/Preview_01_sub"
-      '';
-    };
+    templates =
+      {
+        "zigbee2mqtt.env" = {
+          mode = "0400";
+          restartUnits = [ "zigbee2mqtt.service" ];
+          content = ''
+            ZIGBEE2MQTT_CONFIG_MQTT_PASSWORD=${config.sops.placeholder."mosquitto/zigbee2mqtt_password"}
+          '';
+        };
+        "frigate.env" = {
+          mode = "0400";
+          # Recreates the container (podman run --replace) with the new --env-file.
+          restartUnits = [ "podman-frigate.service" ];
+          content = ''
+            FRIGATE_MQTT_PASSWORD=${config.sops.placeholder."mosquitto/frigate_password"}
+          '';
+        };
+        # Camera credentials are substituted into URLs below, so they must not
+        # contain URL-reserved characters (see README, "Server secrets").
+        "go2rtc.yaml" = {
+          mode = "0600";
+          restartUnits = [ "go2rtc.service" ];
+          content = ''
+            homekit:
+              front_entrance:
+                pin: ${config.sops.placeholder."go2rtc/front_entrance_pin"}
+              hallway:
+                pin: ${config.sops.placeholder."go2rtc/hallway_pin"}
+            streams:
+              front_entrance: "rtsp://${config.sops.placeholder."rtsp/front_entrance_user"}:${config.sops.placeholder."rtsp/front_entrance_password"}@192.168.86.20:554/videoMain"
+              front_entrance_sub: "rtsp://${config.sops.placeholder."rtsp/front_entrance_user"}:${config.sops.placeholder."rtsp/front_entrance_password"}@192.168.86.20:554/videoSub"
+              # Keep the RTSP source the channel-based config used; the BCS
+              # HTTP->FLV bridge is the older fallback and needs ffmpeg plus a
+              # `#video=copy#audio=opus` fragment, so it is not the default here.
+              hallway: "rtsp://${config.sops.placeholder."rtsp/hallway_user"}:${config.sops.placeholder."rtsp/hallway_password"}@192.168.86.34/Preview_01_main"
+              hallway_sub: "rtsp://${config.sops.placeholder."rtsp/hallway_user"}:${config.sops.placeholder."rtsp/hallway_password"}@192.168.86.34/Preview_01_sub"
+          '';
+        };
+      }
+      # evcc: `${EVCC_SPONSOR_TOKEN}` / `${EVCC_MQTT_PASSWORD}` in evcc.nix are
+      # substituted by the module's envsubst step at start-up. Declared only when
+      # the module is enabled, with the secrets it reads.
+      // lib.optionalAttrs evcc {
+        "evcc.env" = {
+          mode = "0400";
+          restartUnits = [ "evcc.service" ];
+          content = ''
+            EVCC_SPONSOR_TOKEN=${config.sops.placeholder."evcc/sponsortoken"}
+            EVCC_MQTT_PASSWORD=${config.sops.placeholder."mosquitto/evcc_password"}
+          '';
+        };
+      };
   };
 }

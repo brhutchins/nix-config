@@ -1,0 +1,144 @@
+# EV charging concern: evcc in front of the Peblar Business wallbox, with the
+# HomeWizard Wi-Fi P1 meter as the grid (EVU) meter.
+#
+# **Off by default.** `local.nixos.evcc.enable` is the single switch (set in
+# modules/nixos/server/default.nix): while it is false this file contributes
+# nothing — no service, no Serve route, no MQTT user, and, importantly, no sops
+# secrets, so a rebuild never demands keys that have not been created yet.
+#
+# Enabling it requires three new keys in the nix-secrets repo first (see
+# sops.nix and README, "EV charging"); activation fails on a declared-but-missing
+# key. `evcc/sponsortoken` is the blocker today: `type: peblar` is a
+# sponsorship-gated driver (charger/peblar.go is not MIT licensed) and without a
+# valid token evcc starts but refuses to construct the charger
+# (api.ErrSponsorRequired), leaving the loadpoint unavailable.
+#
+# Two parts are *not* declarative on the device side either, so a rebuild alone
+# does not make charging work:
+#   - the Peblar only speaks Modbus TCP from firmware 1.6 on, and its Modbus
+#     server must be switched on in the charger's own web UI. Its built-in smart
+#     charging strategy has to be set to "Default" as well, otherwise the
+#     charger's own logic fights evcc's current limits.
+#   - the HomeWizard has to have "local API" enabled in the HomeWizard app;
+#     without it `/api` answers 404 and evcc refuses the meter.
+#
+# evcc is not the only way in: Home Assistant ships a first-class Peblar
+# integration (home-assistant.nix enables the component) that drives the local
+# REST/web API and deliberately leaves the Modbus API alone, so both can run
+# against the same charger without fighting over the current limit. That
+# integration is the working setup while this module is off. See README,
+# "EV charging".
+{ config, lib, ... }:
+let
+  cfg = config.local.nixos.evcc;
+
+  # LAN addresses. Non-secret host-local facts of the same kind as the camera
+  # and NAS addresses elsewhere in this profile, so they live in the repo.
+  # Reservations are on the router; update here if it renumbers them.
+  chargerHost = "127.0.0.1"; # TODO: <peblar-ip> — Modbus TCP, port 502
+  gridMeterHost = "127.0.0.1"; # TODO: <homewizard-p1-ip> — local API, port 80
+
+  port = 7070;
+
+  # `\${...}` is an escaped interpolation in Nix, i.e. the literal text
+  # `${...}` lands in the store YAML: the NixOS module renders this config into
+  # the store and runs it through envsubst with the EnvironmentFile from
+  # sops.nix, so the secrets are substituted at start-up, never at build.
+  settings = {
+    network = {
+      # mDNS announcement name; the UI itself listens on all interfaces.
+      host = "hl";
+      port = port;
+    };
+
+    log = "info";
+
+    sponsortoken = "\${EVCC_SPONSOR_TOKEN}";
+
+    site = {
+      title = "Home";
+      meters.grid = "grid";
+      # No PV/battery yet. The GoodWe inverter is in Home Assistant only; adding
+      # it here means a `meter` entry of type `goodwe-hybrid`/`goodwe-wifi-*`
+      # plus `site.meters.pv`, and then `pv`/`minpv` charge modes become usable.
+    };
+
+    meters = [
+      {
+        name = "grid";
+        type = "homewizard";
+        uri = "http://${gridMeterHost}";
+        usage = "grid";
+      }
+    ];
+
+    chargers = [
+      {
+        name = "peblar";
+        type = "peblar";
+        # Modbus TCP settings (util/modbus.TcpSettings). The unit id is fixed at
+        # 255 by the driver; the charger publishes meter values, CP state and a
+        # modbus current limit on its own, so no separate charge meter is needed.
+        uri = "${chargerHost}:502";
+        id = 255;
+      }
+    ];
+
+    loadpoints = [
+      {
+        title = "Driveway";
+        charger = "peblar";
+        # Nothing charges until a mode is chosen (in the UI, or here). `now` is
+        # plain fast charging; `pv`/`minpv` need PV metering and a tariff, which
+        # this site does not have configured yet.
+        mode = "off";
+      }
+    ];
+
+    # Publishes site/loadpoint state to the local broker as `<topic>/site/...`,
+    # `<topic>/loadpoint/...`. Password via envsubst (see sops.nix); the evcc
+    # user's ACL in mqtt.nix is `evcc/#` only.
+    mqtt = {
+      broker = "127.0.0.1:1883";
+      topic = "evcc";
+      user = "evcc";
+      password = "\${EVCC_MQTT_PASSWORD}";
+    };
+  };
+in
+{
+  options.local.nixos.evcc = {
+    enable = lib.mkEnableOption "evcc, the EV charge controller for the Peblar wallbox";
+  };
+
+  config = lib.mkIf cfg.enable {
+    services.evcc = {
+      enable = true;
+      environmentFile = config.sops.templates."evcc.env".path;
+      inherit settings;
+    };
+
+    # evcc has no UI authentication (the `auth` in its source is provider OAuth
+    # for vehicles, not a login), and it always listens on 0.0.0.0. While
+    # networking.firewall is off on hl that makes 7070 reachable from the LAN,
+    # where anyone could start a charge or edit the configuration. Nothing is
+    # opened for it here on purpose: use the Serve route below, and keep 7070 out
+    # of `networking.firewall.allowedTCPPorts` when the firewall is re-enabled.
+    #
+    # Tailnet-only HTTPS in front of the UI (see tailscale-serve.nix); the UI is
+    # a websocket-backed SPA, which Serve proxies.
+    local.nixos.tailscaleServe.routes.evcc = {
+      httpsPort = 8449;
+      target = "http://127.0.0.1:${toString port}";
+    };
+
+    # The module already wants/after network-online.target and orders against
+    # mosquitto.target; merge in the broker itself so the first publish does not
+    # race the listener (evcc reconnects either way, this just keeps the log
+    # quiet on boot).
+    systemd.services.evcc = {
+      wants = [ "mosquitto.service" ];
+      after = [ "mosquitto.service" ];
+    };
+  };
+}

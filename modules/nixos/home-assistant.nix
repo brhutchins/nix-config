@@ -60,6 +60,7 @@ in
       "met"
       "mqtt"
       "onboarding"
+      "peblar"
       "person"
       "reolink"
       "ring"

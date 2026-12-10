@@ -8,7 +8,7 @@
 # Broker hashes (`mosquitto/<user>_hashed_password`) and client passwords
 # (`mosquitto/<user>_password`) are sops secrets; see sops.nix. Adding a user
 # is described in README ("Server secrets (sops-nix)").
-{ config, ... }:
+{ config, lib, ... }:
 let
   brokerHash = user: config.sops.secrets."mosquitto/${user}_hashed_password".path;
 in
@@ -52,6 +52,15 @@ in
           homeassistant = {
             acl = [ "readwrite #" ];
             hashedPasswordFile = brokerHash "homeassistant";
+          };
+        }
+        # evcc only publishes (site/loadpoint state) under its own root topic;
+        # see evcc.nix. Present only while that module is enabled, since the
+        # broker cannot render its password file otherwise.
+        // lib.optionalAttrs config.local.nixos.evcc.enable {
+          evcc = {
+            acl = [ "readwrite evcc/#" ];
+            hashedPasswordFile = brokerHash "evcc";
           };
         };
       }
