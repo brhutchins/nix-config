@@ -189,8 +189,7 @@ with the P1 meter as grid meter. It is **off** by default —
 
 To switch it on:
 
-1. Set `local.nixos.evcc.enable = true` and fill in the device addresses at the
-   top of `modules/nixos/evcc.nix`.
+1. Set `local.nixos.evcc.enable = true`.
 2. Add `evcc/sponsortoken`, `mosquitto/evcc_password` and
    `mosquitto/evcc_hashed_password` to `nix-secrets`, then
    `nix flake update nix-secrets` and rebuild (= the *MQTT clients* rules above;
@@ -199,11 +198,23 @@ To switch it on:
 3. On the devices themselves, enable the interfaces the chosen drivers need —
    the module's header comment lists them, including the meter's local API in
    the vendor app.
+4. In the UI: *Configuration → Grid* (HomeWizard, `http://<homewizard-p1-ip>`),
+   then *Charger* (`Peblar`, `<peblar-ip>:502`, unit id `255`) and a *Loadpoint*
+   on it. Nothing about the devices is in Nix.
 
 The UI is then reachable at `https://hl.<tailnet>.ts.net:8449` (tailnet-only,
 see `tailscale-serve.nix`), and evcc publishes its state to the local broker
 under `evcc/#`. Credentials reach the YAML through a sops-rendered environment
 file at start-up (`envsubst`), so they never enter the Nix store.
+
+#### Devices live in the UI
+
+Only the site title, sponsorship token and MQTT broker are declared in Nix. The
+UI-created devices are stored in evcc's SQLite database at
+`/var/lib/evcc/.evcc/evcc.db` (`HOME` + `StateDirectory` from the module). They
+are named `db:<id>`, which is why everything that references them (the site's
+`meters.grid`, a loadpoint's `charger`) is set in the UI too instead of in
+YAML.
 
 ```sh
 # on hl, once enabled

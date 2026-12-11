@@ -1,6 +1,12 @@
 # EV charging concern: evcc in front of the Peblar Business wallbox, with the
 # HomeWizard Wi-Fi P1 meter as the grid (EVU) meter.
 #
+# Split of concerns: the site title, sponsorship token and MQTT broker are
+# declarative here; every device — grid meter, wallbox and loadpoint — is
+# configured in the evcc UI and lives in evcc's own database (see the note in
+# `settings`), so charging hardware can be added or re-addressed without a
+# rebuild.
+#
 # **Off by default.** `local.nixos.evcc.enable` is the single switch (set in
 # modules/nixos/server/default.nix): while it is false this file contributes
 # nothing — no service, no Serve route, no MQTT user, and, importantly, no sops
@@ -32,12 +38,6 @@
 let
   cfg = config.local.nixos.evcc;
 
-  # LAN addresses. Non-secret host-local facts of the same kind as the camera
-  # and NAS addresses elsewhere in this profile, so they live in the repo.
-  # Reservations are on the router; update here if it renumbers them.
-  chargerHost = "127.0.0.1"; # TODO: <peblar-ip> — Modbus TCP, port 502
-  gridMeterHost = "127.0.0.1"; # TODO: <homewizard-p1-ip> — local API, port 80
-
   port = 7070;
 
   # `\${...}` is an escaped interpolation in Nix, i.e. the literal text
@@ -56,11 +56,14 @@ let
     sponsortoken = "\${EVCC_SPONSOR_TOKEN}";
 
     site = {
+      # Seed only: the UI can rename it, and that lands in the settings database,
+      # which wins over this value at start-up.
       title = "Home";
-      meters.grid = "grid";
-      # No PV/battery yet. The GoodWe inverter is in Home Assistant only; adding
-      # it here means a `meter` entry of type `goodwe-hybrid`/`goodwe-wifi-*`
-      # plus `site.meters.pv`, and then `pv`/`minpv` charge modes become usable.
+      # No `meters.*` refs here: the grid meter is added in the UI
+      # (*Configuration → Grid*), which stores the `site.meters.grid` ref in the
+      # settings database as `db:<id>`. PV/battery can follow the same way; the
+      # GoodWe inverter currently lives in Home Assistant only, and adding PV is
+      # what makes the `pv`/`minpv` charge modes usable.
     };
 
     # Price-based charging is why evcc is here rather than the charger's own
@@ -85,44 +88,34 @@ let
     #
     # Target charging is then a plan on the loadpoint: the cheapest slots that
     # fit `energy` (kWh) before `targetTime`. Energy rather than SoC keeps a
-    # vehicle integration optional; add a `vehicles` entry later if you want
-    # SoC-based planning.
+    # vehicle integration optional; add a vehicle in the UI later if you want
+    # SoC-based planning. Tariffs are also editable in the UI (they land in the
+    # same settings database), so a YAML block here is optional.
+
+    # No `meters`, `chargers` or `loadpoints` here on purpose: all devices are
+    # created in the UI (Configuration → Grid / Charger / Loadpoint) and stored
+    # in evcc's own SQLite database. That keeps IP addresses, the wallbox's unit
+    # id and the loadpoint's mode/plan editable from the browser instead of
+    # needing a rebuild, at the cost of that state living outside Nix.
     #
-    # loadpoints = [ ... existing entry plus:
-    #   plan = { time = "07:00"; energy = 30; };
-    # ];
-
-    meters = [
-      {
-        name = "grid";
-        type = "homewizard";
-        uri = "http://${gridMeterHost}";
-        usage = "grid";
-      }
-    ];
-
-    chargers = [
-      {
-        name = "peblar";
-        type = "peblar";
-        # Modbus TCP settings (util/modbus.TcpSettings). The unit id is fixed at
-        # 255 by the driver; the charger publishes meter values, CP state and a
-        # modbus current limit on its own, so no separate charge meter is needed.
-        uri = "${chargerHost}:502";
-        id = 255;
-      }
-    ];
-
-    loadpoints = [
-      {
-        title = "Driveway";
-        charger = "peblar";
-        # Nothing charges until a mode is chosen (in the UI, or here). `now` is
-        # plain fast charging; `pv`/`minpv` need PV metering and a tariff, which
-        # this site does not have configured yet.
-        mode = "off";
-      }
-    ];
+    # They have to move together: UI-created devices are named `db:<id>`, so a
+    # static reference here (`site.meters.grid`, a loadpoint's `charger`) could
+    # only point at that unstable id. Everything above (site title, sponsorship,
+    # MQTT) stays declarative and is merged with the database at start-up.
+    #
+    # Values to enter when adding the devices in the UI:
+    #   grid meter: HomeWizard, uri http://<homewizard-p1-ip> (local API enabled
+    #               in the HomeWizard app, else /api answers 404)
+    #   charger:    Peblar, uri <peblar-ip>:502, id 255 (fixed by the driver)
+    # The charger publishes meter values, CP state and its own current limit,
+    # so it needs no separate charge meter. The UI's "test connection" button is
+    # sponsorship-gated exactly like start-up: without an authorised token it
+    # fails with "sponsorship required" rather than a network error.
+    #
+    # Persistence: HOME=/var/lib/evcc and StateDirectory=evcc, so the database
+    # is /var/lib/evcc/.evcc/evcc.db — it survives restarts and rebuilds, but
+    # not a wiped /var/lib, and it is not in git. Use the UI's config backup if
+    # that matters.
 
     # Publishes site/loadpoint state to the local broker as `<topic>/site/...`,
     # `<topic>/loadpoint/...`. Password via envsubst (see sops.nix); the evcc
