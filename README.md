@@ -157,7 +157,7 @@ calls made from inside the sandbox.
 | `https://hl.<tailnet>.ts.net:8447`      | Deluge web           | `http://127.0.0.1:8112`            |
 | `https://hl.<tailnet>.ts.net:8448`      | Homebridge UI        | `http://127.0.0.1:8581`            |
 | `https://hl.<tailnet>.ts.net:8449`      | evcc (when enabled)  | `http://127.0.0.1:7070`            |
-| `https://hl.<tailnet>.ts.net:8450`      | Runsten (when enabled) | `http://127.0.0.1:8082`          |
+| `https://hl.<tailnet>.ts.net:8450`      | Runsten (when enabled) | `http://127.0.0.1:18082`         |
 
 ### Frigate over TLS
 

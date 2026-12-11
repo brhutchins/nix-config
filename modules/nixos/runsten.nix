@@ -40,11 +40,16 @@
 let
   cfg = config.local.nixos.runsten;
 
-  # Loopback ports. 8081/8082 are upstream's defaults; 8091 is the collector's
-  # health endpoint, which it refuses to start without (RUNSTEN_HEALTH_ADDR).
-  apiPort = 8081;
-  webPort = 8082;
-  collectorHealthPort = 8091;
+  # Loopback ports, deliberately out of the busy 8080-8091 block: upstream's
+  # defaults (8081/8082, and 8091 for the collector's health endpoint, which
+  # it refuses to start without — RUNSTEN_HEALTH_ADDR) collide on hl, where
+  # 8080 is zigbee2mqtt and 8081 is taken by homebridge (host networking, so
+  # its listeners are host sockets its host-local config chooses; the repo
+  # only declares its UI on 8581 — media.nix). 18081/18082/18091 keep the
+  # api/web/health-endpoint correspondence and stay out of the way.
+  apiPort = 18081;
+  webPort = 18082;
+  collectorHealthPort = 18091;
 
   dbName = "runsten";
   dbUser = "runsten";
@@ -230,8 +235,9 @@ in
     virtualisation.oci-containers.backend = lib.mkDefault "podman";
 
     # `--network=host` instead of published ports: with the addresses below, the
-    # only listeners are 127.0.0.1:8081 (api), 127.0.0.1:8091 (collector health)
-    # and 127.0.0.1:8082 (web, the one Serve proxies). Nothing on a bridge.
+    # only listeners are 127.0.0.1:18081 (api), 127.0.0.1:18091 (collector
+    # health) and 127.0.0.1:18082 (web, the one Serve proxies). Nothing on a
+    # bridge.
 
     virtualisation.oci-containers.containers = {
       runsten-api = {
