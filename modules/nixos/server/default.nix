@@ -24,12 +24,12 @@
   # `mosquitto/evcc_{password,hashed_password}`) before the next activation.
   # Charging/monitoring in the meantime comes from the Home Assistant Peblar
   # integration, which needs no secrets here. See README, "EV charging".
-  local.nixos.evcc.enable = false;
+  local.nixos.evcc.enable = true;
 
   # Runsten (modules/nixos/runsten.nix): the EV trip/charge logbook, reading the
   # Polestar through its Data Portal. Off until its two keys exist in nix-secrets
   # (`runsten/db_password`, `runsten/token_key`) — activation fails on a
   # declared-but-missing key, so flip this once they are in and
   # `nix flake update nix-secrets` has been run. See README, "Runsten".
-  local.nixos.runsten.enable = false;
+  local.nixos.runsten.enable = true;
 }
