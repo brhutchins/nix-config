@@ -63,6 +63,35 @@ let
       # plus `site.meters.pv`, and then `pv`/`minpv` charge modes become usable.
     };
 
+    # Price-based charging is why evcc is here rather than the charger's own
+    # solar modes or an HA automation: the charger knows nothing about tariffs,
+    # and evcc's planner picks the cheapest slots for a target. Neither tariffs
+    # nor the planner are sponsorship-gated — only the charger driver is.
+    #
+    # `epexprijzen-nl` needs no token and carries every Dutch supplier's
+    # day-ahead prices including energy tax and provider charge; `entsoe` is the
+    # token-based alternative (`domain = "BZN|NL"`). Prices are quarterly in NL,
+    # which is also the template's default.
+    #
+    # tariffs.grid = {
+    #   type = "template";
+    #   template = "epexprijzen-nl";
+    #   provider = "<provider>"; # as listed by the template, e.g. tibber, zonneplan
+    #   "price-interval" = "quarterly";
+    #   # Only set `charges` if your supplier's fee is not already in the price
+    #   # above; anything set here is subtracted from the template's value first.
+    #   charges = 0.02;
+    # };
+    #
+    # Target charging is then a plan on the loadpoint: the cheapest slots that
+    # fit `energy` (kWh) before `targetTime`. Energy rather than SoC keeps a
+    # vehicle integration optional; add a `vehicles` entry later if you want
+    # SoC-based planning.
+    #
+    # loadpoints = [ ... existing entry plus:
+    #   plan = { time = "07:00"; energy = 30; };
+    # ];
+
     meters = [
       {
         name = "grid";
