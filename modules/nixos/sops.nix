@@ -11,8 +11,10 @@
 let
   # evcc's keys only exist in hl.yaml once the module is actually switched on
   # (see evcc.nix); declaring them while it is off would make activation fail on
-  # keys that were never created.
+  # keys that were never created. Same for Runsten (see runsten.nix).
   evcc = config.local.nixos.evcc.enable;
+  runsten = config.local.nixos.runsten.enable;
+  runstenVolvo = runsten && config.local.nixos.runsten.volvo.enable;
 in {
   imports = [ inputs.sops-nix.nixosModules.sops ];
 
@@ -70,6 +72,19 @@ in {
       };
       "mosquitto/evcc_password" = { };
       "evcc/sponsortoken" = { };
+    }
+    # Runsten (see runsten.nix): the database role's password, and the key that
+    # encrypts the Polestar credential (or a Volvo's tokens) in the database.
+    # runsten.nix sets the role's password through `runsten-db-init`, which
+    # restarts on this key's path changing. The Volvo application's pair only
+    # exists for a household that reads a Volvo.
+    // lib.optionalAttrs runsten {
+      "runsten/db_password" = { };
+      "runsten/token_key" = { };
+    }
+    // lib.optionalAttrs runstenVolvo {
+      "runsten/volvo_client_id" = { };
+      "runsten/volvo_client_secret" = { };
     };
 
     # Rendered at activation time with placeholder substitution, so no secret
@@ -130,6 +145,42 @@ in {
           content = ''
             EVCC_SPONSOR_TOKEN=${config.sops.placeholder."evcc/sponsortoken"}
             EVCC_MQTT_PASSWORD=${config.sops.placeholder."mosquitto/evcc_password"}
+          '';
+        };
+      }
+      # Runsten: the environment of runsten-api and runsten-collector (podman
+      # `--env-file`). Values are taken literally (no quoting, no expansion like
+      # Compose's), so keep every one free of spaces, quotes and newlines; the
+      # database password is hex, which also keeps it safe in a URL.
+      # `restartUnits` recreates both containers when a value rotates (the web
+      # container reads none of them). runsten-db-init is listed too, first:
+      # sops-install-secrets try-restarts them all in one transaction, and the
+      # containers are After= it, so a rotated db_password is applied to the
+      # role before they start presenting it — otherwise they would boot
+      # against the old password and flap until this unit re-runs via its own
+      # restartTriggers (kept, for a rotation that bypasses the template).
+      # Re-running it on a token-only rotation is harmless: the ALTER ROLE
+      # sets the same password. The path is
+      # /run/secrets/rendered/runsten.env, which the README's `user create`
+      # command passes to podman.
+      // lib.optionalAttrs runsten {
+        "runsten.env" = {
+          mode = "0400";
+          restartUnits = [
+            "runsten-db-init.service"
+            "podman-runsten-api.service"
+            "podman-runsten-collector.service"
+          ];
+          content = ''
+            RUNSTEN_DATABASE_URL=postgres://runsten:${config.sops.placeholder."runsten/db_password"}@127.0.0.1:5432/runsten?sslmode=disable
+            RUNSTEN_TOKEN_KEY=${config.sops.placeholder."runsten/token_key"}
+          ''
+          # Empty is what a Volvo-less instance wants (the api refuses a client
+          # ID without its secret, and vice versa); the lines appear only when
+          # the application's keys are declared above.
+          + lib.optionalString runstenVolvo ''
+            RUNSTEN_VOLVO_CLIENT_ID=${config.sops.placeholder."runsten/volvo_client_id"}
+            RUNSTEN_VOLVO_CLIENT_SECRET=${config.sops.placeholder."runsten/volvo_client_secret"}
           '';
         };
       };
