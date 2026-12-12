@@ -6,18 +6,19 @@
 # **Off by default.** `local.nixos.runsten.enable` is the switch (set in
 # modules/nixos/server/default.nix).
 #
-# Switching it on needs two keys in nix-secrets first (see sops.nix and the
-# README, "Runsten"): activation fails on a declared-but-missing key. A Polestar
-# needs nothing else: its Data Portal credential is per account and pasted in the
-# UI. A Volvo needs an application of its own — `local.nixos.runsten.volvo`,
-# which declares two more keys.
+# Switching it on needs two keys in nix-secrets first (see sops.nix and
+# docs/server/runsten.md): activation fails on a declared-but-missing key.
+# A Polestar needs nothing else: its Data Portal credential is per
+# account and pasted in the UI. A Volvo needs an application of its
+# own — `local.nixos.runsten.volvo`, which declares two more keys.
 #
 # Upstream (AGPL, images on ghcr.io/runsten-app) ships four containers and
 # documents Docker Compose only. Two deliberate deviations:
 #
 #   - the database is the host's own PostgreSQL rather than the postgres
 #     container: declarative, in the host's data directory (dump it with
-#     pg_dump as in the README — nothing here backs it up automatically), and
+#     pg_dump as in docs/server/runsten.md — nothing here backs it up
+#     automatically), and
 #     no opaque volume of personal data under /var/lib/containers;
 #   - the three binaries run with `--network=host` on pinned upstream images,
 #     so every listener stays on the loopback Tailscale Serve proxies to. The
@@ -29,7 +30,7 @@
 # so through a sops-rendered env file (`runsten.env`), never the Nix store.
 #
 # After the first switch the instance has a database but no account: create it
-# once with `runsten-api user create <name>` (README, "Runsten"), which asks
+# once with `runsten-api user create <name>` (docs/server/runsten.md), which asks
 # for the password without echo.
 {
   config,
@@ -128,7 +129,7 @@ in
       '';
     };
 
-    # The privacy-sensitive extras, all off by default (see README, "Runsten"):
+    # The privacy-sensitive extras, all off by default (see docs/server/runsten.md):
     # each one sends something to a third party — map tiles are fetched by the
     # reader's browser, positions by the geocoder, and the update check asks
     # GitHub. They are plain (non-secret) strings, so they land in the units
@@ -189,8 +190,8 @@ in
       package = pkgs.postgresql_18;
     };
 
-    # psql/pg_dump for the admin commands in the README (backup, inspecting a
-    # migration); nothing on hl serves PostgreSQL otherwise.
+    # psql/pg_dump for the admin commands in docs/server/runsten.md (backup,
+    # inspecting a migration); nothing on hl serves PostgreSQL otherwise.
     environment.systemPackages = [ config.services.postgresql.package ];
 
     systemd.services.runsten-db-init = {

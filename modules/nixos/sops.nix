@@ -91,7 +91,8 @@ in {
     # is interpolated during evaluation or embedded in the Nix store.
     # Environment files for clients that take MQTT credentials from the env.
     # Zigbee2MQTT: ZIGBEE2MQTT_CONFIG_MQTT_PASSWORD (see mqtt.nix).
-    # Frigate: referenced as {FRIGATE_MQTT_PASSWORD} in its config (see README).
+    # Frigate: referenced as {FRIGATE_MQTT_PASSWORD} in its config (see
+    # docs/server/secrets.md).
     # `restartUnits`: the rendered file is rewritten at activation, but a
     # running container/process only picks the new value up when it is
     # recreated. Without this a rotation silently leaves the client on the old
@@ -114,7 +115,7 @@ in {
           '';
         };
         # Camera credentials are substituted into URLs below, so they must not
-        # contain URL-reserved characters (see README, "Server secrets").
+        # contain URL-reserved characters (see docs/server/secrets.md).
         "go2rtc.yaml" = {
           mode = "0600";
           restartUnits = [ "go2rtc.service" ];
@@ -161,8 +162,8 @@ in {
       # restartTriggers (kept, for a rotation that bypasses the template).
       # Re-running it on a token-only rotation is harmless: the ALTER ROLE
       # sets the same password. The path is
-      # /run/secrets/rendered/runsten.env, which the README's `user create`
-      # command passes to podman.
+      # /run/secrets/rendered/runsten.env, which the `user create` command
+      # in docs/server/runsten.md passes to podman.
       // lib.optionalAttrs runsten {
         "runsten.env" = {
           mode = "0400";

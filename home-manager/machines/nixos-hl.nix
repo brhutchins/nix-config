@@ -34,9 +34,10 @@
           # Read-only GitHub API via a fine-grained PAT kept in a local file.
           # A headless server has no Secret Service (nono's Linux keystore), so
           # the credential routes read `file://` refs from this directory
-          # instead. The files are created by hand (see README, "Pi coding agent
-          # credentials") and are deliberately not managed by Nix/sops: nono
-          # reads them at runtime, supervisor-side, so nothing about them is
+          # instead. The files are created by hand (see
+          # docs/server/secrets.md, "Pi coding agent credentials") and are
+          # deliberately not managed by Nix/sops: nono reads them at
+          # runtime, supervisor-side, so nothing about them is
           # needed at build time and no ciphertext needs to live in git.
           githubRead = true;
           credentialDir = config.home.homeDirectory + "/.config/nono/secrets";

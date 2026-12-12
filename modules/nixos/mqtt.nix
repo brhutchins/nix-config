@@ -7,7 +7,7 @@
 #
 # Broker hashes (`mosquitto/<user>_hashed_password`) and client passwords
 # (`mosquitto/<user>_password`) are sops secrets; see sops.nix. Adding a user
-# is described in README ("Server secrets (sops-nix)").
+# is described in docs/server/secrets.md.
 { config, lib, ... }:
 let
   brokerHash = user: config.sops.secrets."mosquitto/${user}_hashed_password".path;

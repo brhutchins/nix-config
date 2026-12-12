@@ -13,7 +13,7 @@
 # secrets, so a rebuild never demands keys that have not been created yet.
 #
 # Enabling it requires three new keys in the nix-secrets repo first (see
-# sops.nix and README, "EV charging"); activation fails on a declared-but-missing
+# sops.nix and docs/server/evcc.md); activation fails on a declared-but-missing
 # key. `evcc/sponsortoken` is the blocker today: `type: peblar` is a
 # sponsorship-gated driver (charger/peblar.go is not MIT licensed) and without a
 # valid token evcc starts but refuses to construct the charger
@@ -32,8 +32,8 @@
 # integration (home-assistant.nix enables the component) that drives the local
 # REST/web API and deliberately leaves the Modbus API alone, so both can run
 # against the same charger without fighting over the current limit. That
-# integration is the working setup while this module is off. See README,
-# "EV charging".
+# integration is the working setup while this module is off. See
+# docs/server/evcc.md.
 { config, lib, ... }:
 let
   cfg = config.local.nixos.evcc;

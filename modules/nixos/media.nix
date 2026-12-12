@@ -63,7 +63,8 @@ in {
       # config.yaml copy that used to live in here.
       "${home}/.config/frigate:/config:rw"
       # Writable so Frigate's UI config editor can save; that writes straight to
-      # this host-local file, which is outside git — see README.
+      # this host-local file, which is outside git — see
+      # docs/common-tasks.md, "Edit the Frigate camera config".
       "${frigateConfig}:/config/config.yaml:rw"
       "/media/frigate:/media/frigate:rw"
     ];
@@ -75,8 +76,9 @@ in {
       # though it means Frigate's own self-signed certificate. That cert is
       # generated once into /config/tls (here ~/.config/frigate/tls), so it
       # survives container recreates and a browser exception keeps working;
-      # see README, "Frigate over TLS". Tailnet devices use the Serve route
-      # (tailscale-serve.nix) instead and never see this certificate.
+      # see docs/server/tailnet.md, "Frigate over TLS". Tailnet devices use
+      # the Serve route (tailscale-serve.nix) instead and never see this
+      # certificate.
       "8971:8971/tcp"
       # 5000 is the *unauthenticated* internal API. Only Home Assistant on this
       # host needs it (the server-side integration), so keep it off the LAN.
@@ -98,13 +100,14 @@ in {
       Restart = lib.mkOverride 90 "always";
       # A missing bind source makes podman's -v create a *directory* there, so
       # fail early with a readable message instead of a confusing startup error.
-      # Seeding the host-local file is an operator migration step (see README);
+      # Seeding the host-local file is an operator migration step (see
+      # docs/common-tasks.md, "Edit the Frigate camera config");
       # the flake must not mutate user state to paper over a missing config.
       ExecStartPre = lib.mkBefore [
         (pkgs.writeShellScript "frigate-config-guard" ''
           if [ ! -f ${lib.escapeShellArg frigateConfig} ]; then
             echo "frigate: no config at ${frigateConfig}" >&2
-            echo "frigate: create it on this host (see README, 'Edit the Frigate camera config')" >&2
+            echo "frigate: create it on this host (see docs/common-tasks.md, 'Edit the Frigate camera config')" >&2
             exit 1
           fi
         '')
