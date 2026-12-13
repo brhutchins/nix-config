@@ -98,6 +98,7 @@ nix flake check --no-build
 | [Server secrets](docs/server/secrets.md) | sops-nix on `hl`, MQTT client accounts and rotation, Pi credentials on `hl` |
 | [Tailnet access](docs/server/tailnet.md) | Tailnet-only Serve URLs, Frigate TLS, exit node / subnet router |
 | [EV charging (evcc)](docs/server/evcc.md) | Enabling evcc, UI-kept devices, Home Assistant charger integration |
+| [Meter readings](docs/server/meter.md) | Daily P1 register snapshots to a CSV evidence log, plus a dropout alert |
 | [Runsten (EV logbook)](docs/server/runsten.md) | Enabling Runsten, account/instance setup, backup and rebuild |
 | [Atuin sync + AI](docs/atuin.md) | Per-host Atuin endpoints and AI bridge keys in `private.toml` |
 | [Web search](docs/web-search.md) | Self-hosted SearXNG + DeGoog backends for ketch |

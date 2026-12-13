@@ -86,7 +86,112 @@ in
         time_zone = "Europe/Amsterdam";
         country = "NL";
         currency = "EUR";
+        # The meter-snapshot automations live in a package: packages merge
+        # list-wise into `automation`, and the automation config validator
+        # collects every `automation*` key, so these merge with the
+        # UI-managed `automation ui` include below instead of replacing
+        # automations.yaml.
+        # Package names must pass HA's slug validator, which rejects hyphens
+        # ("invalid slug meter-snapshot (try meter_snapshot)") and drops the
+        # whole package — hence the underscore here.
+        packages.meter_snapshot.automation = [
+          {
+            alias = "Meter snapshot";
+            # Daily at 00:05, plus on every HA start so a reboot around the
+            # year boundary cannot skip the evidence row. The wait_template
+            # covers the start case: entities restored after a restart may
+            # still be unknown/unavailable until the P1 integration polls,
+            # and a row of `unavailable` values would be worthless evidence.
+            # It passes instantly on the daily trigger. A duplicate row when
+            # both triggers fire close together is harmless — bracketing
+            # rows are the point.
+            triggers = [
+              {
+                trigger = "time";
+                at = "00:05:00";
+              }
+              {
+                trigger = "homeassistant";
+                event = "start";
+              }
+            ];
+            actions = [
+              {
+                wait_template = "{{ states('sensor.p1_meter_energy_import_tariff_1') not in ['unknown', 'unavailable'] }}";
+                timeout = "00:10:00";
+                continue_on_timeout = false;
+              }
+              {
+                action = "shell_command.meter_snapshot";
+              }
+            ];
+          }
+          {
+            # A silent HomeWizard dropout is exactly the failure a daily
+            # snapshot cannot show. persistent_notification needs no device
+            # name; add a mobile_app notify target here once one is known.
+            alias = "P1 meter unavailable";
+            triggers = [
+              {
+                trigger = "state";
+                entity_id = "sensor.p1_meter_energy_import";
+                to = "unavailable";
+                "for" = {
+                  hours = 1;
+                };
+              }
+            ];
+            actions = [
+              {
+                action = "persistent_notification.create";
+                data = {
+                  notification_id = "p1_meter_unavailable";
+                  title = "P1 meter unavailable for over an hour";
+                  message = "sensor.p1_meter_energy_import has been unavailable for over an hour — check the HomeWizard P1 meter.";
+                };
+              }
+            ];
+          }
+        ];
       };
+      # Append the P1 meter's own cumulative registers (the numbers a human
+      # would write down, relayed by the meter — not live power and not a
+      # computed estimate) to a CSV under the config dir, not to the
+      # recorder: the recorder purges after ~10 days, so it cannot hold
+      # year-boundary evidence. The config dir is /var/lib/hass here (not
+      # /config as in a container install) and is the one path HA's systemd
+      # unit may write (ReadWritePaths), so no allowlist is needed.
+      # Templates render before bash sees the string, so the nested quotes
+      # are harmless. The bash -c wrapper is load-bearing, not decorative:
+      # HA's shell_command handler renders the template and then execs the
+      # result directly (create_subprocess_exec after shlex.split, no shell)
+      # whenever the command contained a template, so a bare compound
+      # command (`mkdir ...; [ -s ... ] || printf ... > ...; echo ... >> ...`)
+      # would be passed as literal arguments to mkdir and never run.
+      #
+      # Columns: snapshot time (with UTC offset), import t1/t2/total,
+      # export t1/t2/total, gas, and a gas-reading timestamp — gas only
+      # refreshes every few minutes, so that column is what documents the
+      # reading as fresh rather than stuck. It uses the register's own
+      # `timestamp` attribute when the entity exposes one; the current
+      # HomeWizard external-gas entity does not (the underlying library has
+      # the value, HA does not surface it), so it falls back to when HA last
+      # reported the gas sensor, and to empty while that sensor is
+      # unavailable. See docs/server/meter.md.
+      #
+      # The mkdir/header guard makes the command self-contained: the file
+      # and its header are created on first run, and stay untouched after.
+      shell_command.meter_snapshot =
+        let
+          file = "${config.services.home-assistant.configDir}/evidence/meter.csv";
+          header = "timestamp,import_t1_kwh,import_t2_kwh,import_total_kwh,export_t1_kwh,export_t2_kwh,export_total_kwh,gas_m3,gas_reading_timestamp";
+          row = "{{ now().strftime('%Y-%m-%dT%H:%M:%S%z') }},{{ states('sensor.p1_meter_energy_import_tariff_1') }},{{ states('sensor.p1_meter_energy_import_tariff_2') }},{{ states('sensor.p1_meter_energy_import') }},{{ states('sensor.p1_meter_energy_export_tariff_1') }},{{ states('sensor.p1_meter_energy_export_tariff_2') }},{{ states('sensor.p1_meter_energy_export') }},{{ states('sensor.gas_meter_gas') }},{{ state_attr('sensor.gas_meter_gas', 'timestamp') or (states.sensor.gas_meter_gas.last_reported.strftime('%Y-%m-%dT%H:%M:%S%z') if states('sensor.gas_meter_gas') not in ['unknown', 'unavailable'] else '') }}";
+          script =
+            "mkdir -p ${config.services.home-assistant.configDir}/evidence; "
+            + "[ -s ${file} ] || printf '%s\\n' '${header}' > ${file}; "
+            + "echo '${row}' >> ${file}";
+        in
+        "bash -c \"${script}\"";
       frontend = { };
       # Tailscale Serve terminates TLS on loopback and forwards the client IP in
       # X-Forwarded-For. Home Assistant answers 400 Bad Request to XFF from a
@@ -110,6 +215,15 @@ in
       zeroconf = { };
     };
   };
+
+  # shell_command execs `bash` by name, but the home-assistant module sets
+  # the service PATH to only the binaries its components need (empty here:
+  # no go2rtc/picotts/ping), so calls fail with "No such file or directory:
+  # 'bash'". Put bash (and coreutils, for the script's mkdir) on PATH.
+  systemd.services.home-assistant.path = with pkgs; [
+    bash
+    coreutils
+  ];
 
   services.esphome.enable = true;
 
