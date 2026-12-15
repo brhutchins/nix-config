@@ -26,6 +26,19 @@ let
   };
 in
 {
+  # nixos-26.11 still ships HA 2026.11.3, which is affected by the orjson
+  # advisory. 2026.12.2 (replacing orjson with meteorjson) is on nixpkgs
+  # master, which the unstable input tracks; borrow the whole HA stack from
+  # there so HA, custom components and buildHomeAssistantComponent all use the
+  # same Python package set. Drop this overlay once nixos-26.11 catches up.
+  nixpkgs.overlays = [
+    (final: prev: {
+      home-assistant = final.unstable.home-assistant;
+      buildHomeAssistantComponent = final.unstable.buildHomeAssistantComponent;
+      home-assistant-custom-components = final.unstable.home-assistant-custom-components;
+    })
+  ];
+
   services.home-assistant = {
     enable = true;
     # 26.11 replaced `openFirewall` with `openFirewallForComponents`, which no

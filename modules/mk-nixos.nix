@@ -1,7 +1,7 @@
 # NixOS counterpart of ./mk-darwin.nix. Builds a `nixosSystem` from the stable
 # `inputs.nixpkgs` (nixos-26.11); `nixpkgs-unstable` is exposed only as the
 # `pkgs.unstable` instance consumed by Home Manager core tools (see
-# ./nixos/unstable.nix).
+# ./nixos/unstable.nix) and the temporary Home Assistant override.
 { inputs }:
 let
   system = "x86_64-linux";
