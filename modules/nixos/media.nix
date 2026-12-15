@@ -195,7 +195,7 @@ in {
     # date-stamped builds, and `beta`/`alpha` — so pin the build date. `latest`
     # currently resolves to this same image; pinning keeps a redeploy from
     # silently jumping to a newer build.
-    image = "homebridge/homebridge:2026-12-03";
+    image = "homebridge/homebridge:latest";
     volumes = [
       "${home}/volumes/homebridge:/homebridge:rw"
     ];
