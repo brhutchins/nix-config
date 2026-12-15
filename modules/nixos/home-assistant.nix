@@ -35,7 +35,33 @@ in
     (final: prev: {
       home-assistant = final.unstable.home-assistant;
       buildHomeAssistantComponent = final.unstable.buildHomeAssistantComponent;
-      home-assistant-custom-components = final.unstable.home-assistant-custom-components;
+      home-assistant-custom-components =
+        final.unstable.home-assistant-custom-components.extend (
+          self: super: {
+            # nest_protect 0.5.0's tests still use the deprecated DeviceInfo
+            # mapping API, which HA 2026.12 reports as an error. Switch the
+            # tests to attribute access / as_dict(); production code is clean.
+            nest_protect = super.nest_protect.overrideAttrs (old: {
+              postPatch = (old.postPatch or "") + ''
+                substituteInPlace tests/test_lock.py \
+                  --replace-fail 'entity.device_info.items()' \
+                    'entity.device_info.as_dict().items()'
+                substituteInPlace tests/test_entity.py \
+                  --replace-fail 'device_info["connections"]' 'device_info.connections' \
+                  --replace-fail 'device_info["identifiers"]' 'device_info.identifiers' \
+                  --replace-fail 'device_info["name"]' 'device_info.name' \
+                  --replace-fail 'device_info["model"]' 'device_info.model' \
+                  --replace-fail 'device_info["sw_version"]' 'device_info.sw_version' \
+                  --replace-fail 'device_info["hw_version"]' 'device_info.hw_version' \
+                  --replace-fail 'device_info["suggested_area"]' 'device_info.suggested_area' \
+                  --replace-fail 'device_info["configuration_url"]' 'device_info.configuration_url'
+                substituteInPlace tests/test_safety_summary.py \
+                  --replace-fail 'sensor.device_info["identifiers"]' 'sensor.device_info.identifiers' \
+                  --replace-fail 'sensor.device_info["name"]' 'sensor.device_info.name'
+              '';
+            });
+          }
+        );
     })
   ];
 
